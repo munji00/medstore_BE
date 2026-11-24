@@ -1,0 +1,69 @@
+import { Worker } from 'bullmq';
+import { redisConfig } from './config/redis.config.js';
+import { QUEUE_NAMES } from './infrastructure/queue/queue.constants.js';
+import { logger } from './observability/logger.js';
+import { EmailService } from './infrastructure/email/email.service.js';
+
+logger.info('🚀 Starting MedStore Queue Worker Process...');
+
+const emailService = new EmailService();
+
+// Email Queue Worker
+const emailWorker = new Worker(
+  QUEUE_NAMES.EMAIL,
+  async job => {
+    logger.info(`Processing Email Job [${job.id}]: ${job.name}`);
+    const { to, subject, body } = job.data;
+    await emailService.send(to, subject, body);
+    return { sent: true };
+  },
+  {
+    connection: {
+      host: redisConfig.host,
+      port: redisConfig.port,
+      password: redisConfig.password || undefined
+    }
+  }
+);
+
+emailWorker.on('completed', job => {
+  logger.info(`Email Job [${job.id}] completed successfully.`);
+});
+
+emailWorker.on('failed', (job, err) => {
+  logger.error(`Email Job [${job?.id}] failed:`, err);
+});
+
+// Notification Queue Worker
+const notificationWorker = new Worker(
+  QUEUE_NAMES.NOTIFICATION,
+  async job => {
+    logger.info(`Processing Notification Job [${job.id}]: ${job.name}`);
+    return { delivered: true };
+  },
+  {
+    connection: {
+      host: redisConfig.host,
+      port: redisConfig.port,
+      password: redisConfig.password || undefined
+    }
+  }
+);
+
+// Order Queue Worker
+const orderWorker = new Worker(
+  QUEUE_NAMES.ORDER,
+  async job => {
+    logger.info(`Processing Order Processing Job [${job.id}]: ${job.name}`);
+    return { processed: true };
+  },
+  {
+    connection: {
+      host: redisConfig.host,
+      port: redisConfig.port,
+      password: redisConfig.password || undefined
+    }
+  }
+);
+
+logger.info('Workers initialized for email, notification, and order queues.');

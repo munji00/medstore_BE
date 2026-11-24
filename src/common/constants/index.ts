@@ -1,0 +1,8 @@
+export const APP_CONSTANTS = {
+  APP_NAME: 'MedStore API',
+  DEFAULT_PAGE: 1,
+  DEFAULT_LIMIT: 20,
+  MAX_LIMIT: 100,
+  CURRENCY: 'INR',
+  DEFAULT_COUNTRY_CODE: '+91'
+};

@@ -1,0 +1,62 @@
+import { redis, isRedisConnected } from './redis.js';
+import { redisConfig } from '../../config/redis.config.js';
+
+// In-memory memory fallback cache if Redis instance isn't listening
+const memoryCache = new Map<string, { value: string; expiresAt: number }>();
+
+export const cache = {
+  async get<T>(key: string): Promise<T | null> {
+    if (isRedisConnected() && redis) {
+      try {
+        const data = await redis.get(key);
+        return data ? JSON.parse(data) : null;
+      } catch (err) {
+        // Fallback to memory
+      }
+    }
+
+    const item = memoryCache.get(key);
+    if (!item) return null;
+    if (Date.now() > item.expiresAt) {
+      memoryCache.delete(key);
+      return null;
+    }
+    return JSON.parse(item.value) as T;
+  },
+
+  async set(key: string, value: any, ttlSeconds: number = redisConfig.defaultTtl): Promise<void> {
+    const serialized = JSON.stringify(value);
+    if (isRedisConnected() && redis) {
+      try {
+        await redis.set(key, serialized, 'EX', ttlSeconds);
+        return;
+      } catch (err) {
+        // Fallback
+      }
+    }
+
+    memoryCache.set(key, {
+      value: serialized,
+      expiresAt: Date.now() + ttlSeconds * 1000
+    });
+  },
+
+  async del(key: string): Promise<void> {
+    if (isRedisConnected() && redis) {
+      try {
+        await redis.del(key);
+      } catch (e) {}
+    }
+    memoryCache.delete(key);
+  },
+
+  async remember<T>(key: string, ttlSeconds: number, fetcher: () => Promise<T>): Promise<T> {
+    const cached = await this.get<T>(key);
+    if (cached !== null) {
+      return cached;
+    }
+    const fresh = await fetcher();
+    await this.set(key, fresh, ttlSeconds);
+    return fresh;
+  }
+};
