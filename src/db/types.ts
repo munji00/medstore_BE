@@ -80,6 +80,7 @@ export interface Product {
   sideEffects: string;
   warnings: string;
   storage: string;
+  attachedCouponIds?: string[];
   substitutes?: {
     id: string;
     name: string;

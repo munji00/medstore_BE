@@ -50,6 +50,22 @@ export const cache = {
     memoryCache.delete(key);
   },
 
+  async delByPrefix(prefix: string): Promise<void> {
+    if (isRedisConnected() && redis) {
+      try {
+        const keys = await redis.keys(`${prefix}*`);
+        if (keys.length > 0) {
+          await redis.del(...keys);
+        }
+      } catch (e) {}
+    }
+    for (const k of memoryCache.keys()) {
+      if (k.startsWith(prefix)) {
+        memoryCache.delete(k);
+      }
+    }
+  },
+
   async remember<T>(key: string, ttlSeconds: number, fetcher: () => Promise<T>): Promise<T> {
     const cached = await this.get<T>(key);
     if (cached !== null) {

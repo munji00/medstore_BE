@@ -3,51 +3,59 @@ import { store } from '../../db/store.js';
 
 export class ProductRepository {
   async findMany(filter: any, skip: number, take: number, orderBy: any) {
-    try {
-      const items = await prisma.product.findMany({
-        where: filter,
-        skip,
-        take,
-        orderBy
-      });
-      if (items && items.length) {
-        const count = await prisma.product.count({ where: filter });
-        return { items, count };
-      }
-    } catch (e) {}
-
-    // In-memory fallback
-    let list = store.products.filter(p => p.status === 'Published');
+    const where: any = {};
     if (filter.search) {
-      const q = filter.search.toLowerCase();
-      list = list.filter(p => p.name.toLowerCase().includes(q) || p.shortBenefit.toLowerCase().includes(q));
+      where.OR = [
+        { name: { contains: filter.search, mode: 'insensitive' } },
+        { shortBenefit: { contains: filter.search, mode: 'insensitive' } }
+      ];
     }
     if (filter.category) {
-      list = list.filter(p => p.category.toLowerCase() === filter.category.toLowerCase() || p.dosageForm.toLowerCase() === filter.category.toLowerCase());
+      where.OR = [
+        { category: { name: { equals: filter.category, mode: 'insensitive' } } },
+        { dosageForm: { equals: filter.category, mode: 'insensitive' } }
+      ];
+    }
+    if (filter.dosageForm) {
+      const forms = filter.dosageForm.split(',').map((f: string) => f.trim());
+      where.dosageForm = { in: forms, mode: 'insensitive' };
     }
     if (filter.stock) {
-      if (filter.stock === 'in_stock') list = list.filter(p => p.stock > 0);
-      else if (filter.stock === 'out_of_stock') list = list.filter(p => p.stock === 0);
+      if (filter.stock === 'in_stock') where.stock = { gt: 0 };
+      else if (filter.stock === 'out_of_stock') where.stock = 0;
     }
     if (filter.maxPrice) {
-      list = list.filter(p => p.price <= filter.maxPrice);
+      where.price = { lte: Math.round(Number(filter.maxPrice)) };
     }
 
-    const count = 305;
-    const items = list.slice(skip, skip + take);
-    return { items, count };
+    try {
+      const [items, count] = await Promise.all([
+        prisma.product.findMany({
+          where,
+          skip,
+          take,
+          orderBy,
+          include: { images: true }
+        }),
+        prisma.product.count({ where })
+      ]);
+      return { items, count };
+    } catch (e: any) {
+      console.error('ProductRepository findMany error:', e.message);
+      return { items: [], count: 0 };
+    }
   }
 
   async findBySlugOrId(idOrSlug: string) {
     try {
-      const item = await prisma.product.findFirst({
+      return await prisma.product.findFirst({
         where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
-        include: { reviews: true }
+        include: { reviews: true, images: true }
       });
-      if (item) return item;
-    } catch (e) {}
-
-    return store.products.find(p => p.id === idOrSlug || p.slug === idOrSlug) || null;
+    } catch (e: any) {
+      console.error('ProductRepository findBySlugOrId error:', e.message);
+      return null;
+    }
   }
 
   async create(data: any) {

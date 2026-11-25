@@ -37,9 +37,9 @@ export class ProductService {
 
     const mappedItems = items.map((p: any) => ({
       ...p,
-      primaryImage: '/dummy-product.jpg',
-      secondaryImage: '/dummy-product.jpg',
-      galleryImages: ['/dummy-product.jpg', '/dummy-product.jpg']
+      primaryImage: p.primaryImage || '/dummy-product.jpg',
+      secondaryImage: p.secondaryImage || p.primaryImage || '/dummy-product.jpg',
+      galleryImages: Array.isArray(p.galleryImages) && p.galleryImages.length > 0 ? p.galleryImages : [p.primaryImage || '/dummy-product.jpg']
     }));
 
     const result = {
@@ -66,9 +66,9 @@ export class ProductService {
 
     const mappedProduct = {
       ...product,
-      primaryImage: '/dummy-product.jpg',
-      secondaryImage: '/dummy-product.jpg',
-      galleryImages: ['/dummy-product.jpg', '/dummy-product.jpg']
+      primaryImage: product.primaryImage || '/dummy-product.jpg',
+      secondaryImage: product.secondaryImage || product.primaryImage || '/dummy-product.jpg',
+      galleryImages: Array.isArray(product.galleryImages) && product.galleryImages.length > 0 ? product.galleryImages : [product.primaryImage || '/dummy-product.jpg']
     };
 
     await cache.set(cacheKey, mappedProduct, 600);
@@ -78,6 +78,7 @@ export class ProductService {
   async createProduct(dto: any) {
     const created = await this.repo.create(dto);
     logger.info(`Product created: ${created.name} (${created.id})`);
+    await cache.delByPrefix('catalog:product');
     return created;
   }
 

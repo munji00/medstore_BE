@@ -159,6 +159,7 @@ model Product {
   sideEffects     String?
   warnings        String?
   storage         String?
+  attachedCouponIds String[] @default([])
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -167,6 +168,7 @@ model Product {
   images   ProductImage[]
   variants ProductVariant[]
   reviews  Review[]
+  coupons  ProductCoupon[]
 
   @@index([slug])
   @@index([categoryId])
@@ -246,12 +248,27 @@ model Coupon {
   perUserLimit Int        @default(1)
   isActive     Boolean    @default(true)
   isDeleted    Boolean    @default(false)
+  applicableProductIds String[] @default([])
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  redemptions CouponRedemption[]
+  redemptions    CouponRedemption[]
+  productCoupons ProductCoupon[]
 
   @@map("coupons")
+}
+
+model ProductCoupon {
+  id        String   @id @default(uuid())
+  productId String
+  couponId  String
+  createdAt DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  coupon  Coupon  @relation(fields: [couponId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, couponId])
+  @@map("product_coupons")
 }
 
 model CouponRedemption {
