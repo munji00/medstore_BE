@@ -242,3 +242,24 @@ export interface Settings {
   defaultReturnWindowDays: number;
   defaultCourier: 'Delhivery' | 'Shiprocket';
 }
+
+export interface Banner {
+  id: string;
+  title: string;
+  imageUrl: string;
+  linkUrl?: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Notice {
+  id: string;
+  text: string;
+  linkUrl?: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}

@@ -40,6 +40,18 @@ router.get('/returns', controller.getReturns);
 router.post('/returns/:id/approve', controller.approveReturn);
 router.post('/returns/:id/reject', controller.rejectReturn);
 
+// Banners
+router.get('/banners', controller.getBanners);
+router.post('/banners', controller.createBanner);
+router.put('/banners/:id', controller.updateBanner);
+router.delete('/banners/:id', controller.deleteBanner);
+
+// Notices
+router.get('/notices', controller.getNotices);
+router.post('/notices', controller.createNotice);
+router.put('/notices/:id', controller.updateNotice);
+router.delete('/notices/:id', controller.deleteNotice);
+
 // Generic upload fallback
 router.post('/upload', controller.upload);
 

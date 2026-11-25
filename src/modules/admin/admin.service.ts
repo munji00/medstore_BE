@@ -893,4 +893,203 @@ export class AdminService {
     const safeName = prefix ? `${prefix}-${fileName}` : `${Date.now()}-${fileName}`;
     return await storageService.uploadFile(buffer, safeName, mimeType);
   }
+
+  // Banner CRUD
+  async getBanners() {
+    return await prisma.banner.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }]
+    });
+  }
+
+  async createBanner(body: any, adminName?: string) {
+    if (!body.title) {
+      throw new Error('Banner title is required.');
+    }
+    let imageUrl = body.imageUrl || '/dummy-product.jpg';
+    if (imageUrl.startsWith('data:image/') || imageUrl.includes(';base64,')) {
+      imageUrl = await processImagePayload(imageUrl, `banner-${Date.now()}`);
+    }
+
+    const banner = await prisma.banner.create({
+      data: {
+        title: body.title,
+        imageUrl,
+        linkUrl: body.linkUrl || null,
+        sortOrder: Number(body.sortOrder) || 0,
+        isActive: body.isActive !== undefined ? !!body.isActive : true
+      }
+    });
+
+    store.banners.unshift(banner as any);
+    await cache.del('marketing:banners').catch(() => {});
+
+    store.auditLogs.unshift({
+      id: `log_${Date.now()}`,
+      adminName: adminName || 'Admin',
+      action: 'BANNER_CREATED',
+      entity: 'Banner',
+      entityId: banner.id,
+      details: `Created promotional banner: "${banner.title}"`,
+      ip: '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+
+    return banner;
+  }
+
+  async updateBanner(id: string, body: any, adminName?: string) {
+    const existing = await prisma.banner.findUnique({ where: { id } });
+    if (!existing) {
+      throw new Error('Banner not found.');
+    }
+
+    let imageUrl = body.imageUrl !== undefined ? body.imageUrl : existing.imageUrl;
+    if (imageUrl && (imageUrl.startsWith('data:image/') || imageUrl.includes(';base64,'))) {
+      imageUrl = await processImagePayload(imageUrl, `banner-${Date.now()}`);
+    }
+
+    const updated = await prisma.banner.update({
+      where: { id },
+      data: {
+        title: body.title !== undefined ? body.title : existing.title,
+        imageUrl,
+        linkUrl: body.linkUrl !== undefined ? body.linkUrl : existing.linkUrl,
+        sortOrder: body.sortOrder !== undefined ? Number(body.sortOrder) : existing.sortOrder,
+        isActive: body.isActive !== undefined ? !!body.isActive : existing.isActive
+      }
+    });
+
+    const storeIdx = store.banners.findIndex(b => b.id === id);
+    if (storeIdx !== -1) store.banners[storeIdx] = updated as any;
+    await cache.del('marketing:banners').catch(() => {});
+
+    store.auditLogs.unshift({
+      id: `log_${Date.now()}`,
+      adminName: adminName || 'Admin',
+      action: 'BANNER_UPDATED',
+      entity: 'Banner',
+      entityId: id,
+      details: `Updated promotional banner: "${updated.title}"`,
+      ip: '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+
+    return updated;
+  }
+
+  async deleteBanner(id: string, adminName?: string) {
+    const existing = await prisma.banner.findUnique({ where: { id } });
+    if (!existing) {
+      throw new Error('Banner not found.');
+    }
+
+    await prisma.banner.delete({ where: { id } });
+    store.banners = store.banners.filter(b => b.id !== id);
+    await cache.del('marketing:banners').catch(() => {});
+
+    store.auditLogs.unshift({
+      id: `log_${Date.now()}`,
+      adminName: adminName || 'Admin',
+      action: 'BANNER_DELETED',
+      entity: 'Banner',
+      entityId: id,
+      details: `Deleted banner: "${existing.title}"`,
+      ip: '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  // Notice CRUD
+  async getNotices() {
+    return await prisma.notice.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }]
+    });
+  }
+
+  async createNotice(body: any, adminName?: string) {
+    if (!body.text || !body.text.trim()) {
+      throw new Error('Notice text is required.');
+    }
+
+    const notice = await prisma.notice.create({
+      data: {
+        text: body.text.trim(),
+        linkUrl: body.linkUrl || null,
+        sortOrder: Number(body.sortOrder) || 0,
+        isActive: body.isActive !== undefined ? !!body.isActive : true
+      }
+    });
+
+    store.notices.unshift(notice as any);
+    await cache.del('marketing:notices').catch(() => {});
+
+    store.auditLogs.unshift({
+      id: `log_${Date.now()}`,
+      adminName: adminName || 'Admin',
+      action: 'NOTICE_CREATED',
+      entity: 'Notice',
+      entityId: notice.id,
+      details: `Created running notice: "${notice.text}"`,
+      ip: '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+
+    return notice;
+  }
+
+  async updateNotice(id: string, body: any, adminName?: string) {
+    const existing = await prisma.notice.findUnique({ where: { id } });
+    if (!existing) {
+      throw new Error('Notice not found.');
+    }
+
+    const updated = await prisma.notice.update({
+      where: { id },
+      data: {
+        text: body.text !== undefined ? body.text.trim() : existing.text,
+        linkUrl: body.linkUrl !== undefined ? body.linkUrl : existing.linkUrl,
+        sortOrder: body.sortOrder !== undefined ? Number(body.sortOrder) : existing.sortOrder,
+        isActive: body.isActive !== undefined ? !!body.isActive : existing.isActive
+      }
+    });
+
+    const storeIdx = store.notices.findIndex(n => n.id === id);
+    if (storeIdx !== -1) store.notices[storeIdx] = updated as any;
+    await cache.del('marketing:notices').catch(() => {});
+
+    store.auditLogs.unshift({
+      id: `log_${Date.now()}`,
+      adminName: adminName || 'Admin',
+      action: 'NOTICE_UPDATED',
+      entity: 'Notice',
+      entityId: id,
+      details: `Updated running notice: "${updated.text}"`,
+      ip: '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+
+    return updated;
+  }
+
+  async deleteNotice(id: string, adminName?: string) {
+    const existing = await prisma.notice.findUnique({ where: { id } });
+    if (!existing) {
+      throw new Error('Notice not found.');
+    }
+
+    await prisma.notice.delete({ where: { id } });
+    store.notices = store.notices.filter(n => n.id !== id);
+    await cache.del('marketing:notices').catch(() => {});
+
+    store.auditLogs.unshift({
+      id: `log_${Date.now()}`,
+      adminName: adminName || 'Admin',
+      action: 'NOTICE_DELETED',
+      entity: 'Notice',
+      entityId: id,
+      details: `Deleted notice: "${existing.text}"`,
+      ip: '127.0.0.1',
+      timestamp: new Date().toISOString()
+    });
+  }
 }

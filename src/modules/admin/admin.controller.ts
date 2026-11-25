@@ -238,4 +238,86 @@ export class AdminController {
       return res.status(400).json({ success: false, message: err.message });
     }
   };
+
+  getBanners = async (_req: Request, res: Response) => {
+    try {
+      const banners = await this.service.getBanners();
+      return res.json({ success: true, data: banners });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  };
+
+  createBanner = async (req: Request, res: Response) => {
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const banner = await this.service.createBanner(req.body, adminName);
+      return res.status(201).json({ success: true, data: banner });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  updateBanner = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const banner = await this.service.updateBanner(id, req.body, adminName);
+      return res.json({ success: true, data: banner });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  deleteBanner = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      await this.service.deleteBanner(id, adminName);
+      return res.json({ success: true, message: 'Banner deleted.' });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  getNotices = async (_req: Request, res: Response) => {
+    try {
+      const notices = await this.service.getNotices();
+      return res.json({ success: true, data: notices });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  };
+
+  createNotice = async (req: Request, res: Response) => {
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const notice = await this.service.createNotice(req.body, adminName);
+      return res.status(201).json({ success: true, data: notice });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  updateNotice = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const notice = await this.service.updateNotice(id, req.body, adminName);
+      return res.json({ success: true, data: notice });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  deleteNotice = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      await this.service.deleteNotice(id, adminName);
+      return res.json({ success: true, message: 'Notice deleted.' });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
 }

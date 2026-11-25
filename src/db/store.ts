@@ -9,10 +9,14 @@ import {
   ReturnRequest,
   AuditLog,
   Settings,
-  Review
+  Review,
+  Banner,
+  Notice
 } from './types.js';
 
 class InMemoryStore {
+  banners: Banner[] = [];
+  notices: Notice[] = [];
   users: User[] = [
     {
       id: 'usr_1',
