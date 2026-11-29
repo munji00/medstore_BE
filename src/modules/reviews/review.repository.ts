@@ -1,33 +1,71 @@
 import { prisma } from '../../infrastructure/database/prisma.js';
-import { ReviewDto } from './review.types.js';
 
 export class ReviewRepository {
-  async findByProductId(productId: string): Promise<ReviewDto[]> {
+  async findByProductId(productId: string): Promise<any[]> {
     try {
-      const items = await prisma.review.findMany({ where: { productId, isHidden: false } });
-      if (items && items.length) return items as any;
-    } catch (e) {}
+      const items = await prisma.review.findMany({
+        where: { productId, isHidden: false },
+        orderBy: { createdAt: 'desc' }
+      });
+      return items || [];
+    } catch (e) {
+      console.error('Error finding reviews:', e);
+      return [];
+    }
+  }
 
-    return [
-      {
-        id: `rev_${productId}_1`,
-        productId,
-        userName: 'Ramesh K.',
-        rating: 5,
-        text: 'Noticed significant health improvement within two weeks of regular use.',
-        isVerified: true,
-        createdAt: '2026-11-15T10:00:00Z'
-      },
-      {
-        id: `rev_${productId}_2`,
-        productId,
-        userName: 'Dr. Ananya Sen',
-        rating: 5,
-        text: 'High quality standardized herbal extract composition. Clean clinical formulation.',
-        isVerified: true,
-        label: 'Verified Medical Practitioner',
-        createdAt: '2026-11-10T14:30:00Z'
+  async create(data: {
+    productId: string;
+    userName: string;
+    rating: number;
+    title?: string;
+    text: string;
+    userId?: string;
+  }) {
+    const review = await prisma.review.create({
+      data: {
+        productId: data.productId,
+        userName: data.userName,
+        rating: Math.max(1, Math.min(5, Math.round(data.rating))),
+        title: data.title || null,
+        text: data.text,
+        userId: data.userId || null,
+        isVerified: true
       }
-    ];
+    });
+
+    // Update product rating and review count
+    try {
+      const allReviews = await prisma.review.findMany({
+        where: { productId: data.productId, isHidden: false }
+      });
+      const totalReviews = allReviews.length;
+      const avgRating = totalReviews > 0
+        ? parseFloat((allReviews.reduce((sum, r) => sum + r.rating, 0) / totalReviews).toFixed(1))
+        : 5.0;
+
+      await prisma.product.update({
+        where: { id: data.productId },
+        data: {
+          rating: avgRating,
+          reviewCount: totalReviews
+        }
+      });
+    } catch (e) {
+      console.error('Error updating product rating on new review:', e);
+    }
+
+    return review;
+  }
+
+  async incrementHelpful(reviewId: string) {
+    try {
+      return await prisma.review.update({
+        where: { id: reviewId },
+        data: { helpfulCount: { increment: 1 } }
+      });
+    } catch (e) {
+      return null;
+    }
   }
 }

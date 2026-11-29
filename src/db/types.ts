@@ -23,7 +23,14 @@ export interface Category {
   id: string;
   name: string;
   slug: string;
+  description?: string | null;
+  imageUrl?: string | null;
+  parentId?: string | null;
   count: number;
+  sortOrder?: number;
+  isActive?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ProductImage {
@@ -45,6 +52,22 @@ export interface Review {
   label?: string;
   isHidden?: boolean;
   createdAt: string;
+}
+
+export interface ProductCombo {
+  id: string;
+  productId: string;
+  name: string;
+  quantity: number;
+  price: number;
+  mrp?: number;
+  image?: string | null;
+  badge?: string | null;
+  sortOrder?: number;
+  isActive?: boolean;
+  product?: any;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface Product {
@@ -73,6 +96,7 @@ export interface Product {
   primaryImage: string;
   secondaryImage: string;
   galleryImages: string[];
+  bottomImages?: string[];
   description: string;
   uses: string[];
   directions: string;
@@ -89,12 +113,14 @@ export interface Product {
     image: string;
     slug: string;
   }[];
+  combos?: ProductCombo[];
   createdAt: string;
   updatedAt: string;
 }
 
 export interface CartItem {
   productId: string;
+  comboId?: string;
   quantity: number;
 }
 
@@ -147,6 +173,8 @@ export interface TimelineEvent {
 
 export interface OrderItem {
   productId: string;
+  comboId?: string;
+  comboName?: string;
   name: string;
   price: number;
   mrp: number;

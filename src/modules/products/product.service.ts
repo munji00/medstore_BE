@@ -37,6 +37,8 @@ export class ProductService {
 
     const mappedItems = items.map((p: any) => ({
       ...p,
+      category: p.category?.name || p.dosageForm,
+      categorySlug: p.category?.slug,
       primaryImage: p.primaryImage || '/dummy-product.jpg',
       secondaryImage: p.secondaryImage || p.primaryImage || '/dummy-product.jpg',
       galleryImages: Array.isArray(p.galleryImages) && p.galleryImages.length > 0 ? p.galleryImages : [p.primaryImage || '/dummy-product.jpg']
@@ -64,11 +66,17 @@ export class ProductService {
       throw new AppError(404, ErrorCodes.RESOURCE_NOT_FOUND, `Product not found: ${idOrSlug}`);
     }
 
-    const mappedProduct = {
+    const mappedProduct: any = {
       ...product,
+      category: (product as any).category?.name || (product as any).dosageForm,
+      categorySlug: (product as any).category?.slug,
       primaryImage: product.primaryImage || '/dummy-product.jpg',
       secondaryImage: product.secondaryImage || product.primaryImage || '/dummy-product.jpg',
-      galleryImages: Array.isArray(product.galleryImages) && product.galleryImages.length > 0 ? product.galleryImages : [product.primaryImage || '/dummy-product.jpg']
+      galleryImages: Array.isArray(product.galleryImages) && product.galleryImages.length > 0
+        ? product.galleryImages
+        : [product.primaryImage || '/dummy-product.jpg'],
+      bottomImages: Array.isArray((product as any).bottomImages) ? (product as any).bottomImages : [],
+      combos: (product as any).combos || []
     };
 
     await cache.set(cacheKey, mappedProduct, 600);

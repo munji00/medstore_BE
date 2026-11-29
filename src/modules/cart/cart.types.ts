@@ -1,10 +1,17 @@
 export interface CartItemDto {
   productId: string;
   quantity: number;
+  comboId?: string;
 }
 
 export interface CartResponseItem {
   productId: string;
+  comboId?: string;
+  comboName?: string;
+  comboQuantity?: number;
+  price?: number;
+  mrp?: number;
+  image?: string;
   quantity: number;
   product: any;
   itemTotal: number;

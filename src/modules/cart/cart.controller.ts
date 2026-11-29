@@ -18,23 +18,24 @@ export class CartController {
 
   addItem = async (req: Request, res: Response) => {
     const cartId = this.getCartId(req);
-    const { productId, quantity } = req.body;
-    const cart = await this.service.addItem(cartId, productId, quantity || 1);
+    const { productId, quantity, comboId } = req.body;
+    const cart = await this.service.addItem(cartId, productId, quantity || 1, comboId);
     return ApiResponse.success(res, cart, 'Item added to cart');
   };
 
   updateItem = async (req: Request, res: Response) => {
     const cartId = this.getCartId(req);
     const productId = String(req.params.productId);
-    const { quantity } = req.body;
-    const cart = await this.service.updateItemQuantity(cartId, productId, quantity);
+    const { quantity, comboId } = req.body;
+    const cart = await this.service.updateItemQuantity(cartId, productId, quantity, comboId);
     return ApiResponse.success(res, cart, 'Cart updated');
   };
 
   removeItem = async (req: Request, res: Response) => {
     const cartId = this.getCartId(req);
     const productId = String(req.params.productId);
-    const cart = await this.service.removeItem(cartId, productId);
+    const comboId = (req.query.comboId as string) || req.body?.comboId;
+    const cart = await this.service.removeItem(cartId, productId, comboId);
     return ApiResponse.success(res, cart, 'Item removed from cart');
   };
 

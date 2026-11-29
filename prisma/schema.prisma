@@ -101,13 +101,17 @@ model Address {
 }
 
 model Category {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String   @unique
-  parentId  String?
-  count     Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  description String?
+  imageUrl    String?
+  parentId    String?
+  count       Int      @default(0)
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   products Product[]
 
@@ -152,6 +156,7 @@ model Product {
   primaryImage    String
   secondaryImage  String
   galleryImages   String[] @default([])
+  bottomImages    String[] @default([])
   description     String
   uses            String[] @default([])
   directions      String?
@@ -169,6 +174,7 @@ model Product {
   variants ProductVariant[]
   reviews  Review[]
   coupons  ProductCoupon[]
+  combos ProductCombo[] @relation("ProductCombos")
 
   @@index([slug])
   @@index([categoryId])
@@ -203,22 +209,46 @@ model ProductImage {
 }
 
 model Review {
-  id         String   @id @default(uuid())
-  productId  String
-  userId     String?
-  userName   String
-  rating     Int
-  text       String
-  isVerified Boolean  @default(true)
-  isDummy    Boolean  @default(false)
-  label      String?
-  isHidden   Boolean  @default(false)
-  createdAt  DateTime @default(now())
+  id           String   @id @default(uuid())
+  productId    String
+  userId       String?
+  userName     String
+  rating       Int
+  title        String?
+  text         String
+  isVerified   Boolean  @default(true)
+  isDummy      Boolean  @default(false)
+  label        String?
+  helpfulCount Int      @default(0)
+  images       String[] @default([])
+  isHidden     Boolean  @default(false)
+  createdAt    DateTime @default(now())
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  @@index([productId])
   @@map("reviews")
+}
+
+model ProductCombo {
+  id          String   @id @default(uuid())
+  productId   String
+  name        String   @default("Pack of 2")
+  quantity    Int      @default(2)
+  price       Int
+  mrp         Int?
+  image       String?
+  badge       String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  product     Product  @relation("ProductCombos", fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_combos")
 }
 
 model Wishlist {
@@ -321,6 +351,8 @@ model OrderItem {
   id           String  @id @default(uuid())
   orderId      String
   productId    String
+  comboId      String?
+  comboName    String?
   nameSnapshot String
   price        Int
   mrp          Int

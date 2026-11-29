@@ -23,6 +23,7 @@ import reviewRoutes from '../modules/reviews/review.routes.js';
 import notificationRoutes from '../modules/notifications/notification.routes.js';
 import otpRoutes from '../modules/otp/otp.routes.js';
 import searchRoutes from '../modules/search/search.routes.js';
+import { comboRoutes } from '../modules/combos/combo.routes.js';
 import adminRoutes from '../modules/admin/admin.routes.js';
 import analyticsRoutes from '../modules/analytics/analytics.routes.js';
 
@@ -51,6 +52,7 @@ router.use('/reviews', reviewRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/otp', otpRoutes);
 router.use('/search', searchRoutes);
+router.use('/combos', comboRoutes);
 router.use('/admin', adminRoutes);
 router.use('/analytics', analyticsRoutes);
 

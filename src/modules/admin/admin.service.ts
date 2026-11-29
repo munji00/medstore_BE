@@ -81,21 +81,28 @@ async function ensurePrefixedWithProductId(
 async function persistProductToPostgres(prod: Product) {
   try {
     // 1. Resolve or find valid categoryId
-    let categoryId = prod.categoryId || 'cat_tablets';
-    const cat = await prisma.category.findFirst({
-      where: {
-        OR: [
-          { id: categoryId },
-          { name: { equals: prod.category, mode: 'insensitive' } },
-          { slug: { equals: prod.category?.toLowerCase().replace(/[^a-z0-9]+/g, '-'), mode: 'insensitive' } }
-        ]
-      }
-    });
+    let categoryId = prod.categoryId;
+    const orConditions: any[] = [];
+    if (categoryId) {
+      orConditions.push({ id: categoryId });
+    }
+    if (prod.category) {
+      orConditions.push({ name: { equals: prod.category, mode: 'insensitive' } });
+      orConditions.push({ slug: { equals: prod.category.toLowerCase().replace(/[^a-z0-9]+/g, '-'), mode: 'insensitive' } });
+    }
+    const cat = orConditions.length > 0
+      ? await prisma.category.findFirst({ where: { OR: orConditions } })
+      : null;
     if (cat) {
       categoryId = cat.id;
+      prod.categoryId = cat.id;
+      prod.category = cat.name;
     } else {
       const defaultCat = await prisma.category.findFirst();
-      if (defaultCat) categoryId = defaultCat.id;
+      if (defaultCat) {
+        categoryId = defaultCat.id;
+        prod.categoryId = defaultCat.id;
+      }
     }
 
     // 2. Upsert into products table
@@ -127,6 +134,7 @@ async function persistProductToPostgres(prod: Product) {
         galleryImages: Array.isArray(prod.galleryImages) && prod.galleryImages.length > 0
           ? prod.galleryImages
           : [prod.primaryImage || '/dummy-product.jpg'],
+        bottomImages: Array.isArray(prod.bottomImages) ? prod.bottomImages : [],
         description: prod.description || prod.name,
         uses: Array.isArray(prod.uses) && prod.uses.length > 0 ? prod.uses : [prod.shortBenefit || 'Supports general health'],
         directions: prod.directions || null,
@@ -156,6 +164,7 @@ async function persistProductToPostgres(prod: Product) {
         primaryImage: prod.primaryImage,
         secondaryImage: prod.secondaryImage,
         galleryImages: Array.isArray(prod.galleryImages) ? prod.galleryImages : [],
+        bottomImages: Array.isArray(prod.bottomImages) ? prod.bottomImages : [],
         description: prod.description,
         uses: Array.isArray(prod.uses) ? prod.uses : [],
         directions: prod.directions,
@@ -434,6 +443,14 @@ export class AdminService {
       if (savedUrl) galleryImages.push(savedUrl);
     }
 
+    const bottomImages: string[] = [];
+    if (Array.isArray(body.bottomImages)) {
+      for (let i = 0; i < body.bottomImages.length; i++) {
+        const savedUrl = await ensurePrefixedWithProductId(body.bottomImages[i], id, `bottom-${i + 1}`);
+        if (savedUrl) bottomImages.push(savedUrl);
+      }
+    }
+
     const newProduct: Product = {
       id,
       slug,
@@ -459,6 +476,7 @@ export class AdminService {
       primaryImage,
       secondaryImage: secondaryImage || primaryImage,
       galleryImages: galleryImages.length > 0 ? galleryImages : [primaryImage],
+      bottomImages,
       description: body.description || body.name,
       uses: Array.isArray(body.uses) && body.uses.length > 0 ? body.uses : [body.shortBenefit || 'Supports daily immune and organ wellness'],
       directions: body.directions || '1 tablet twice daily with water after meals',
@@ -521,12 +539,28 @@ export class AdminService {
         processedGallery.push(await ensurePrefixedWithProductId(body.galleryImages[i], id, `gallery-${i + 1}`));
       }
       body.galleryImages = processedGallery;
+    }
+
+    if (Array.isArray(body.bottomImages)) {
+      const processedBottom: string[] = [];
+      for (let i = 0; i < body.bottomImages.length; i++) {
+        processedBottom.push(await ensurePrefixedWithProductId(body.bottomImages[i], id, `bottom-${i + 1}`));
+      }
+      body.bottomImages = processedBottom;
     } else if (Array.isArray(body.secondaryImages)) {
       const processedGallery: string[] = [];
       for (let i = 0; i < body.secondaryImages.length; i++) {
         processedGallery.push(await ensurePrefixedWithProductId(body.secondaryImages[i], id, `gallery-${i + 1}`));
       }
       body.galleryImages = processedGallery;
+    }
+
+    if (Array.isArray(body.bottomImages)) {
+      const processedBottom: string[] = [];
+      for (let i = 0; i < body.bottomImages.length; i++) {
+        processedBottom.push(await ensurePrefixedWithProductId(body.bottomImages[i], id, `bottom-${i + 1}`));
+      }
+      body.bottomImages = processedBottom;
     }
 
     const updatedProduct: Product = {
@@ -921,7 +955,7 @@ export class AdminService {
     });
 
     store.banners.unshift(banner as any);
-    await cache.del('marketing:banners').catch(() => {});
+    await cache.del('marketing:banners').catch(() => { });
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -961,7 +995,7 @@ export class AdminService {
 
     const storeIdx = store.banners.findIndex(b => b.id === id);
     if (storeIdx !== -1) store.banners[storeIdx] = updated as any;
-    await cache.del('marketing:banners').catch(() => {});
+    await cache.del('marketing:banners').catch(() => { });
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -985,7 +1019,7 @@ export class AdminService {
 
     await prisma.banner.delete({ where: { id } });
     store.banners = store.banners.filter(b => b.id !== id);
-    await cache.del('marketing:banners').catch(() => {});
+    await cache.del('marketing:banners').catch(() => { });
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -1021,7 +1055,7 @@ export class AdminService {
     });
 
     store.notices.unshift(notice as any);
-    await cache.del('marketing:notices').catch(() => {});
+    await cache.del('marketing:notices').catch(() => { });
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -1055,7 +1089,7 @@ export class AdminService {
 
     const storeIdx = store.notices.findIndex(n => n.id === id);
     if (storeIdx !== -1) store.notices[storeIdx] = updated as any;
-    await cache.del('marketing:notices').catch(() => {});
+    await cache.del('marketing:notices').catch(() => { });
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -1079,7 +1113,7 @@ export class AdminService {
 
     await prisma.notice.delete({ where: { id } });
     store.notices = store.notices.filter(n => n.id !== id);
-    await cache.del('marketing:notices').catch(() => {});
+    await cache.del('marketing:notices').catch(() => { });
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,

@@ -1,8 +1,12 @@
 import { Router } from 'express';
 import { AdminController } from './admin.controller.js';
+import { CategoryController } from '../categories/category.controller.js';
+import { ComboController } from '../combos/combo.controller.js';
 
 const router = Router();
 const controller = new AdminController();
+const categoryController = new CategoryController();
+const comboController = new ComboController();
 
 // Auth
 router.post('/login', controller.login);
@@ -51,6 +55,20 @@ router.get('/notices', controller.getNotices);
 router.post('/notices', controller.createNotice);
 router.put('/notices/:id', controller.updateNotice);
 router.delete('/notices/:id', controller.deleteNotice);
+
+// Categories
+router.get('/categories', categoryController.getAll);
+router.get('/categories/:id', categoryController.getById);
+router.post('/categories', categoryController.create);
+router.put('/categories/:id', categoryController.update);
+router.delete('/categories/:id', categoryController.delete);
+
+// Combos
+router.get('/combos', comboController.getAll);
+router.get('/combos/:id', comboController.getById);
+router.post('/combos', comboController.create);
+router.put('/combos/:id', comboController.update);
+router.delete('/combos/:id', comboController.delete);
 
 // Generic upload fallback
 router.post('/upload', controller.upload);

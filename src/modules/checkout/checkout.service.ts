@@ -41,12 +41,14 @@ export class CheckoutService {
       customerMobile: userMobile || address.phone,
       items: cart.items.map(item => ({
         productId: item.productId,
-        name: item.product.name,
-        price: item.product.price,
-        mrp: item.product.mrp,
+        name: item.comboName ? `${item.product.name} (${item.comboName})` : (item.product.displayName || item.product.name),
+        price: item.price ?? item.product.price,
+        mrp: item.mrp ?? item.product.mrp,
         quantity: item.quantity,
-        image: item.product.primaryImage,
-        isReturnable: item.product.isReturnable
+        image: item.image ?? item.product.primaryImage,
+        isReturnable: item.product.isReturnable,
+        comboId: item.comboId,
+        comboName: item.comboName
       })),
       address: { ...address },
       subtotal: cart.subtotal,

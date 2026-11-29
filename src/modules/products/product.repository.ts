@@ -4,28 +4,45 @@ import { store } from '../../db/store.js';
 export class ProductRepository {
   async findMany(filter: any, skip: number, take: number, orderBy: any) {
     const where: any = {};
+    const andConditions: any[] = [];
+
     if (filter.search) {
-      where.OR = [
-        { name: { contains: filter.search, mode: 'insensitive' } },
-        { shortBenefit: { contains: filter.search, mode: 'insensitive' } }
-      ];
+      andConditions.push({
+        OR: [
+          { name: { contains: filter.search, mode: 'insensitive' } },
+          { shortBenefit: { contains: filter.search, mode: 'insensitive' } }
+        ]
+      });
     }
+
     if (filter.category) {
-      where.OR = [
-        { category: { name: { equals: filter.category, mode: 'insensitive' } } },
-        { dosageForm: { equals: filter.category, mode: 'insensitive' } }
-      ];
+      const cats = filter.category.split(',').map((c: string) => c.trim()).filter(Boolean);
+      andConditions.push({
+        OR: [
+          { categoryId: { in: cats } },
+          { category: { name: { in: cats, mode: 'insensitive' } } },
+          { category: { slug: { in: cats, mode: 'insensitive' } } },
+          { dosageForm: { in: cats, mode: 'insensitive' } }
+        ]
+      });
     }
+
     if (filter.dosageForm) {
-      const forms = filter.dosageForm.split(',').map((f: string) => f.trim());
+      const forms = filter.dosageForm.split(',').map((f: string) => f.trim()).filter(Boolean);
       where.dosageForm = { in: forms, mode: 'insensitive' };
     }
+
     if (filter.stock) {
       if (filter.stock === 'in_stock') where.stock = { gt: 0 };
       else if (filter.stock === 'out_of_stock') where.stock = 0;
     }
+
     if (filter.maxPrice) {
       where.price = { lte: Math.round(Number(filter.maxPrice)) };
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     try {
@@ -35,7 +52,14 @@ export class ProductRepository {
           skip,
           take,
           orderBy,
-          include: { images: true }
+          include: {
+            images: true,
+            category: true,
+            combos: {
+              where: { isActive: true },
+              orderBy: [{ sortOrder: 'asc' }, { quantity: 'asc' }]
+            }
+          }
         }),
         prisma.product.count({ where })
       ]);
@@ -50,7 +74,18 @@ export class ProductRepository {
     try {
       return await prisma.product.findFirst({
         where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
-        include: { reviews: true, images: true }
+        include: {
+          category: true,
+          reviews: {
+            where: { isHidden: false },
+            orderBy: { createdAt: 'desc' }
+          },
+          images: true,
+          combos: {
+            where: { isActive: true },
+            orderBy: [{ sortOrder: 'asc' }, { quantity: 'asc' }]
+          }
+        }
       });
     } catch (e: any) {
       console.error('ProductRepository findBySlugOrId error:', e.message);
