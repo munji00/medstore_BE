@@ -1,6 +1,7 @@
 import { prisma } from '../../infrastructure/database/prisma.js';
 import { store } from '../../db/store.js';
 import { ProductComboDto, ComboFilter } from './combo.types.js';
+import { processImagePayload } from '../../common/utils/image-processor.js';
 
 export class ComboRepository {
   async findAll(filter: ComboFilter = {}) {
@@ -68,6 +69,11 @@ export class ComboRepository {
 
   async create(data: ProductComboDto) {
     const id = data.id || `combo_${Date.now()}`;
+    let comboImage = data.image || null;
+    if (comboImage && (comboImage.startsWith('data:image/') || comboImage.includes(';base64,'))) {
+      comboImage = await processImagePayload(comboImage, `combo-${data.productId}`, 'combos');
+    }
+
     const combo = await prisma.productCombo.create({
       data: {
         id,
@@ -76,7 +82,7 @@ export class ComboRepository {
         quantity: Math.max(1, Number(data.quantity) || 2),
         price: Math.round(Number(data.price) || 100),
         mrp: data.mrp ? Math.round(Number(data.mrp)) : null,
-        image: data.image || null,
+        image: comboImage,
         badge: data.badge || null,
         sortOrder: Number(data.sortOrder) || 0,
         isActive: data.isActive !== false
@@ -107,7 +113,13 @@ export class ComboRepository {
     if (data.quantity !== undefined) updateData.quantity = Math.max(1, Number(data.quantity));
     if (data.price !== undefined) updateData.price = Math.round(Number(data.price));
     if (data.mrp !== undefined) updateData.mrp = data.mrp ? Math.round(Number(data.mrp)) : null;
-    if (data.image !== undefined) updateData.image = data.image || null;
+    if (data.image !== undefined) {
+      let comboImage = data.image || null;
+      if (comboImage && (comboImage.startsWith('data:image/') || comboImage.includes(';base64,'))) {
+        comboImage = await processImagePayload(comboImage, `combo-${id}`, 'combos');
+      }
+      updateData.image = comboImage;
+    }
     if (data.badge !== undefined) updateData.badge = data.badge || null;
     if (data.sortOrder !== undefined) updateData.sortOrder = Number(data.sortOrder);
     if (data.isActive !== undefined) updateData.isActive = !!data.isActive;

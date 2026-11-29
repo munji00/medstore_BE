@@ -231,8 +231,8 @@ export class AdminController {
 
   upload = async (req: Request, res: Response) => {
     try {
-      const { data, fileName = 'product.jpg', mimeType = 'image/jpeg', prefix } = req.body;
-      const url = await this.service.uploadFile(data, fileName, mimeType, prefix);
+      const { data, fileName = 'product.jpg', mimeType = 'image/jpeg', prefix, folder = 'products' } = req.body;
+      const url = await this.service.uploadFile(data, fileName, mimeType, prefix, folder);
       return res.json({ success: true, url });
     } catch (err: any) {
       return res.status(400).json({ success: false, message: err.message });

@@ -6,72 +6,66 @@ import { cache } from '../../infrastructure/redis/cache.js';
 import { store } from '../../db/store.js';
 import { Product, Coupon, AuditLog, OrderStatus } from '../../db/types.js';
 import { AdminSettingsDto } from './admin.types.js';
+import { processImagePayload } from '../../common/utils/image-processor.js';
 
-// Helper: Process base64 image and save to disk / S3
-async function processImagePayload(dataOrUrl: string | undefined, prefix: string): Promise<string> {
-  if (!dataOrUrl) return '/dummy-product.jpg';
-  if (typeof dataOrUrl !== 'string') return '/dummy-product.jpg';
-  if (!dataOrUrl.startsWith('data:image/') && !dataOrUrl.includes(';base64,')) {
-    return dataOrUrl;
-  }
-  try {
-    let base64Data = dataOrUrl;
-    let mimeType = 'image/jpeg';
-    if (dataOrUrl.includes(';base64,')) {
-      const parts = dataOrUrl.split(';base64,');
-      mimeType = parts[0].replace('data:', '') || 'image/jpeg';
-      base64Data = parts[1];
-    }
-    const ext = mimeType.split('/')[1] || 'jpg';
-    const buffer = Buffer.from(base64Data, 'base64');
-    const fileName = `${prefix}-${Date.now()}.${ext}`;
-    return await storageService.uploadFile(buffer, fileName, mimeType);
-  } catch (err: any) {
-    console.error(`Error saving image ${prefix}:`, err.message);
-    return '/dummy-product.jpg';
-  }
-}
-
-// Helper to ensure image file is prefixed with the actual productId
+// Helper to ensure image file is prefixed with the actual productId and placed in the /uploads/products/ folder
 async function ensurePrefixedWithProductId(
   imageUrl: string | undefined,
   productId: string,
-  kind: string
+  kind: string,
+  folder: string = 'products'
 ): Promise<string> {
   if (!imageUrl) return '/dummy-product.jpg';
-  // If it's a base64 payload, process it directly with the productId prefix
+  // If it's a base64 payload, process it directly with the productId prefix into the folder
   if (imageUrl.startsWith('data:image/') || imageUrl.includes(';base64,')) {
-    return await processImagePayload(imageUrl, `${productId}-${kind}`);
+    return await processImagePayload(imageUrl, `${productId}-${kind}`, folder);
   }
 
-  // If it's already an uploaded file in /uploads/
+  // If it's an uploaded file in /uploads/
   if (imageUrl.startsWith('/uploads/')) {
+    const rootUploads = path.resolve(process.cwd(), 'client/public/uploads');
+    const parentUploads = path.resolve(process.cwd(), '../client/public/uploads');
+    const baseUploadDir = fs.existsSync(rootUploads) ? rootUploads : parentUploads;
+
+    const folderDir = path.join(baseUploadDir, folder);
+    if (!fs.existsSync(folderDir)) {
+      fs.mkdirSync(folderDir, { recursive: true });
+    }
+
     const fileName = path.basename(imageUrl);
-    // Already prefixed with this productId?
-    if (fileName.startsWith(productId)) {
+    const ext = path.extname(fileName) || '.jpg';
+    let cleanName = path.basename(fileName, ext).replace(/^\d+[-_]?/, '');
+    cleanName = cleanName.replace(/[^a-zA-Z0-9_-]/g, '');
+    const newFileName = `${productId}-${kind}-${cleanName || 'image'}${ext}`;
+    const newFilePath = path.join(folderDir, newFileName);
+
+    // If already properly placed
+    if (imageUrl === `/uploads/${folder}/${newFileName}`) {
       return imageUrl;
     }
 
-    // Resolve upload directory
-    const rootUploads = path.resolve(process.cwd(), 'client/public/uploads');
-    const parentUploads = path.resolve(process.cwd(), '../client/public/uploads');
-    const uploadDir = fs.existsSync(rootUploads) ? rootUploads : parentUploads;
+    // Locate source file in either base uploads or existing folder
+    const currentPathInBase = path.join(baseUploadDir, fileName);
+    const currentPathInFolder = path.join(folderDir, fileName);
+    const srcPath = fs.existsSync(currentPathInFolder)
+      ? currentPathInFolder
+      : (fs.existsSync(currentPathInBase) ? currentPathInBase : null);
 
-    const oldFilePath = path.join(uploadDir, fileName);
-    if (fs.existsSync(oldFilePath)) {
-      const ext = path.extname(fileName) || '.jpg';
-      let cleanName = path.basename(fileName, ext).replace(/^\d+[-_]?/, '');
-      cleanName = cleanName.replace(/[^a-zA-Z0-9_-]/g, '');
-      const newFileName = `${productId}-${kind}-${cleanName || 'image'}${ext}`;
-      const newFilePath = path.join(uploadDir, newFileName);
-
+    if (srcPath) {
       try {
-        await fs.promises.rename(oldFilePath, newFilePath);
-        return `/uploads/${newFileName}`;
+        if (srcPath !== newFilePath) {
+          await fs.promises.rename(srcPath, newFilePath);
+        }
+        return `/uploads/${folder}/${newFileName}`;
       } catch (e: any) {
         console.warn('Could not rename file with productId prefix:', e.message);
       }
     }
+
+    if (imageUrl.startsWith(`/uploads/${folder}/`)) {
+      return imageUrl;
+    }
+    return `/uploads/${folder}/${fileName}`;
   }
 
   return imageUrl;
@@ -911,7 +905,7 @@ export class AdminService {
     return ret;
   }
 
-  async uploadFile(data: string, fileName = 'product.jpg', mimeType = 'image/jpeg', prefix?: string) {
+  async uploadFile(data: string, fileName = 'product.jpg', mimeType = 'image/jpeg', prefix?: string, folder: string = 'products') {
     if (!data) {
       throw new Error('Image data is required');
     }
@@ -925,7 +919,7 @@ export class AdminService {
 
     const buffer = Buffer.from(base64Data, 'base64');
     const safeName = prefix ? `${prefix}-${fileName}` : `${Date.now()}-${fileName}`;
-    return await storageService.uploadFile(buffer, safeName, mimeType);
+    return await storageService.uploadFile(buffer, safeName, mimeType, folder);
   }
 
   // Banner CRUD
@@ -941,7 +935,7 @@ export class AdminService {
     }
     let imageUrl = body.imageUrl || '/dummy-product.jpg';
     if (imageUrl.startsWith('data:image/') || imageUrl.includes(';base64,')) {
-      imageUrl = await processImagePayload(imageUrl, `banner-${Date.now()}`);
+      imageUrl = await processImagePayload(imageUrl, `banner-${Date.now()}`, 'banners');
     }
 
     const banner = await prisma.banner.create({
@@ -979,7 +973,7 @@ export class AdminService {
 
     let imageUrl = body.imageUrl !== undefined ? body.imageUrl : existing.imageUrl;
     if (imageUrl && (imageUrl.startsWith('data:image/') || imageUrl.includes(';base64,'))) {
-      imageUrl = await processImagePayload(imageUrl, `banner-${Date.now()}`);
+      imageUrl = await processImagePayload(imageUrl, `banner-${Date.now()}`, 'banners');
     }
 
     const updated = await prisma.banner.update({

@@ -1,6 +1,7 @@
 import { prisma } from '../../infrastructure/database/prisma.js';
 import { store } from '../../db/store.js';
 import { Category } from './category.types.js';
+import { processImagePayload } from '../../common/utils/image-processor.js';
 
 export class CategoryRepository {
   async findAll(includeHidden = false): Promise<Category[]> {
@@ -102,13 +103,18 @@ export class CategoryRepository {
     const id = `cat_${slug.replace(/-/g, '_')}_${Date.now().toString().slice(-4)}`;
 
     try {
+      let catImage = data.imageUrl || null;
+      if (catImage && (catImage.startsWith('data:image/') || catImage.includes(';base64,'))) {
+        catImage = await processImagePayload(catImage, `category-${slug}`, 'categories');
+      }
+
       const created = await prisma.category.create({
         data: {
           id,
           name: data.name,
           slug,
           description: data.description || null,
-          imageUrl: data.imageUrl || null,
+          imageUrl: catImage,
           parentId: data.parentId || null,
           sortOrder: Number(data.sortOrder) || 0,
           isActive: data.isActive !== undefined ? Boolean(data.isActive) : true
@@ -152,7 +158,13 @@ export class CategoryRepository {
       updateData.slug = data.slug.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
     }
     if (data.description !== undefined) updateData.description = data.description;
-    if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
+    if (data.imageUrl !== undefined) {
+      let catImage = data.imageUrl || null;
+      if (catImage && (catImage.startsWith('data:image/') || catImage.includes(';base64,'))) {
+        catImage = await processImagePayload(catImage, `category-${id}`, 'categories');
+      }
+      updateData.imageUrl = catImage;
+    }
     if (data.sortOrder !== undefined) updateData.sortOrder = Number(data.sortOrder);
     if (data.isActive !== undefined) updateData.isActive = Boolean(data.isActive);
     if (data.parentId !== undefined) updateData.parentId = data.parentId;

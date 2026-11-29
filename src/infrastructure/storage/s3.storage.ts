@@ -31,8 +31,10 @@ export class S3StorageService implements IStorageService {
     );
   }
 
-  async uploadFile(fileBuffer: Buffer, fileName: string, mimeType: string): Promise<string> {
-    const key = `products/${Date.now()}-${fileName.replace(/[^a-zA-Z0-9._-]/g, '')}`;
+  async uploadFile(fileBuffer: Buffer, fileName: string, _mimeType: string, folder: string = 'products'): Promise<string> {
+    const cleanFolder = (folder || 'products').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'products';
+    const cleanFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '');
+    const key = `${cleanFolder}/${Date.now()}-${cleanFileName}`;
 
     if (!this.isConfigured) {
       // In dev or non-credentialed environment, return standard cloud S3 format
