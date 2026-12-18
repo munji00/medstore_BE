@@ -5,6 +5,8 @@ import { ErrorCodes } from '../../common/errors/error.codes.js';
 import { CartService } from '../cart/cart.service.js';
 import { OrderRepository } from '../orders/order.repository.js';
 import { orderQueue } from '../../infrastructure/queue/queues/order.queue.js';
+import { smsService } from '../../infrastructure/sms/sms.service.js';
+import { logger } from '../../observability/logger.js';
 
 export class CheckoutService {
   private cartService = new CartService();
@@ -120,6 +122,30 @@ export class CheckoutService {
 
     // Clear cart
     await this.cartService.clearCart(dto.cartId);
+
+    // Send order placed SMS notification (safe & provider agnostic)
+    const orderNotifData = {
+      orderId: newOrder.id,
+      orderNumber: newOrder.orderNumber,
+      orderAmount: newOrder.total,
+      customerName: newOrder.customerName,
+      customerMobile: newOrder.customerMobile,
+      paymentStatus: newOrder.paymentStatus,
+      expectedDeliveryDate: newOrder.expectedDeliveryDate,
+      courierName: newOrder.courier,
+      trackingNumber: newOrder.awbNumber
+    };
+
+    smsService.sendOrderEvent('order_placed', orderNotifData).catch(err => {
+      logger.error(`[Checkout] Failed to send order_placed SMS for ${newOrder.orderNumber}:`, err);
+    });
+
+    if (newOrder.paymentStatus === 'Paid') {
+      smsService.sendOrderEvent('payment_successful', orderNotifData).catch(() => {});
+      smsService.sendOrderEvent('order_confirmed', orderNotifData).catch(() => {});
+    } else {
+      smsService.sendOrderEvent('order_confirmed', orderNotifData).catch(() => {});
+    }
 
     // Queue order notification
     try {

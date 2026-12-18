@@ -3,6 +3,7 @@ import { redisConfig } from './config/redis.config.js';
 import { QUEUE_NAMES } from './infrastructure/queue/queue.constants.js';
 import { logger } from './observability/logger.js';
 import { EmailService } from './infrastructure/email/email.service.js';
+import { smsService } from './infrastructure/sms/sms.service.js';
 
 logger.info('🚀 Starting MedStore Queue Worker Process...');
 
@@ -39,6 +40,12 @@ const notificationWorker = new Worker(
   QUEUE_NAMES.NOTIFICATION,
   async job => {
     logger.info(`Processing Notification Job [${job.id}]: ${job.name}`);
+    const { channel, recipient, message, event, orderData } = job.data;
+    if (channel === 'SMS' && event && orderData) {
+      await smsService.sendOrderEvent(event, orderData);
+    } else if (channel === 'SMS' && recipient && message) {
+      await smsService.sendSms({ to: recipient, message });
+    }
     return { delivered: true };
   },
   {

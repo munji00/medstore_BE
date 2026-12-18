@@ -19,7 +19,18 @@ export const ENV = {
   FREE_DELIVERY_THRESHOLD: parseInt(process.env.FREE_DELIVERY_THRESHOLD || '500', 10),
   COD_FEE: parseInt(process.env.COD_FEE || '49', 10),
   MAX_COD_ORDER_VALUE: parseInt(process.env.MAX_COD_ORDER_VALUE || '5000', 10),
-  DEFAULT_RETURN_WINDOW_DAYS: parseInt(process.env.DEFAULT_RETURN_WINDOW_DAYS || '7', 10)
+  DEFAULT_RETURN_WINDOW_DAYS: parseInt(process.env.DEFAULT_RETURN_WINDOW_DAYS || '7', 10),
+  // SMS Notification & Provider Configuration
+  SMS_PROVIDER: (process.env.SMS_PROVIDER || 'mock').toLowerCase(),
+  FAST2SMS_API_KEY: process.env.FAST2SMS_API_KEY || '',
+  FAST2SMS_BASE_URL: process.env.FAST2SMS_BASE_URL || 'https://www.fast2sms.com',
+  FAST2SMS_ROUTE: process.env.FAST2SMS_ROUTE || 'q',
+  SMS_REQUEST_TIMEOUT_MS: parseInt(process.env.SMS_REQUEST_TIMEOUT_MS || '10000', 10),
+  // OTP Security & Throttling Configuration
+  OTP_EXPIRY_SECONDS: parseInt(process.env.OTP_EXPIRY_SECONDS || '300', 10),
+  OTP_MAX_ATTEMPTS: parseInt(process.env.OTP_MAX_ATTEMPTS || '5', 10),
+  OTP_RESEND_COOLDOWN_SECONDS: parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || '60', 10),
+  OTP_RATE_LIMIT_MAX_PER_HOUR: parseInt(process.env.OTP_RATE_LIMIT_MAX_PER_HOUR || '5', 10)
 };
 
 export const env = ENV;

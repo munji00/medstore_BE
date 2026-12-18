@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { OtpController } from './otp.controller.js';
+import { otpController } from './otp.controller.js';
 
 const router = Router();
-const controller = new OtpController();
 
-router.post('/send', controller.send);
-router.post('/verify', controller.verify);
+router.post('/send', otpController.send);
+router.post('/verify', otpController.verify);
+router.post('/resend', otpController.resend);
 
 export default router;

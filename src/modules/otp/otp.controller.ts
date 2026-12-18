@@ -1,22 +1,48 @@
 import { Request, Response } from 'express';
-import { OtpService } from './otp.service.js';
+import { otpService } from './otp.service.js';
 import { ApiResponse } from '../../common/utils/api-response.js';
+import { handleError } from '../../common/errors/error.handler.js';
 
 export class OtpController {
-  private service = new OtpService();
+  private getClientIp(req: Request): string {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string') {
+      return forwarded.split(',')[0].trim();
+    }
+    return req.ip || req.socket.remoteAddress || '127.0.0.1';
+  }
 
   send = async (req: Request, res: Response) => {
-    const { mobile } = req.body;
-    const result = await this.service.sendOtp(mobile);
-    return ApiResponse.success(res, result, 'OTP sent successfully');
+    try {
+      const { mobile } = req.body;
+      const ip = this.getClientIp(req);
+      const result = await otpService.requestOtp(mobile, ip);
+      return ApiResponse.success(res, result, result.message);
+    } catch (err) {
+      return handleError(res, err);
+    }
   };
 
   verify = async (req: Request, res: Response) => {
-    const { mobile, otp } = req.body;
-    const isValid = await this.service.verifyOtp(mobile, otp);
-    if (!isValid) {
-      return ApiResponse.error(res, 'Invalid or expired OTP', 400);
+    try {
+      const { mobile, otp } = req.body;
+      const isValid = await otpService.verifyOtp(mobile, otp);
+      return ApiResponse.success(res, { verified: isValid }, 'OTP verified successfully');
+    } catch (err) {
+      return handleError(res, err);
     }
-    return ApiResponse.success(res, { verified: true }, 'OTP verified successfully');
+  };
+
+  resend = async (req: Request, res: Response) => {
+    try {
+      const { mobile } = req.body;
+      const ip = this.getClientIp(req);
+      const result = await otpService.resendOtp(mobile, ip);
+      return ApiResponse.success(res, result, result.message);
+    } catch (err) {
+      return handleError(res, err);
+    }
   };
 }
+
+export const otpController = new OtpController();
