@@ -6,6 +6,7 @@ export const ENV = {
   PORT: parseInt(process.env.PORT || '5000', 10),
   API_PREFIX: process.env.API_PREFIX || '/api/v1',
   DATABASE_URL: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/medstore?schema=public',
+  REDIS_URL: process.env.REDIS_URL || '',
   REDIS_HOST: process.env.REDIS_HOST || 'localhost',
   REDIS_PORT: parseInt(process.env.REDIS_PORT || '6379', 10),
   REDIS_PASSWORD: process.env.REDIS_PASSWORD || undefined,
@@ -19,7 +20,33 @@ export const ENV = {
   FREE_DELIVERY_THRESHOLD: parseInt(process.env.FREE_DELIVERY_THRESHOLD || '500', 10),
   COD_FEE: parseInt(process.env.COD_FEE || '49', 10),
   MAX_COD_ORDER_VALUE: parseInt(process.env.MAX_COD_ORDER_VALUE || '5000', 10),
-  DEFAULT_RETURN_WINDOW_DAYS: parseInt(process.env.DEFAULT_RETURN_WINDOW_DAYS || '7', 10)
+  DEFAULT_RETURN_WINDOW_DAYS: parseInt(process.env.DEFAULT_RETURN_WINDOW_DAYS || '7', 10),
+  // SMS Notification & Provider Configuration
+  SMS_PROVIDER: (process.env.SMS_PROVIDER || 'mock').toLowerCase(),
+  FAST2SMS_API_KEY: process.env.FAST2SMS_API_KEY || '',
+  FAST2SMS_BASE_URL: process.env.FAST2SMS_BASE_URL || 'https://www.fast2sms.com',
+  FAST2SMS_ROUTE: process.env.FAST2SMS_ROUTE || 'q',
+  SMS_REQUEST_TIMEOUT_MS: parseInt(process.env.SMS_REQUEST_TIMEOUT_MS || '10000', 10),
+  // OTP Security & Throttling Configuration
+  OTP_EXPIRY_SECONDS: parseInt(process.env.OTP_EXPIRY_SECONDS || '300', 10),
+  OTP_MAX_ATTEMPTS: parseInt(process.env.OTP_MAX_ATTEMPTS || '5', 10),
+  OTP_RESEND_COOLDOWN_SECONDS: parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || '60', 10),
+  OTP_RATE_LIMIT_MAX_PER_HOUR: parseInt(process.env.OTP_RATE_LIMIT_MAX_PER_HOUR || '5', 10),
+  // Shiprocket Checkout (Fastrr) Integration Configuration
+  SHIPROCKET_ENV: ((process.env.SHIPROCKET_ENV || 'staging').toLowerCase() === 'production' ? 'production' : 'staging') as 'staging' | 'production',
+  SHIPROCKET_BASE_URL: process.env.SHIPROCKET_BASE_URL || (
+    (process.env.SHIPROCKET_ENV || 'staging').toLowerCase() === 'production'
+      ? 'https://checkout-api.shiprocket.com'
+      : 'https://fastrr-api-dev.pickrr.com'
+  ),
+  SHIPROCKET_API_KEY: process.env.SHIPROCKET_API_KEY || '',
+  SHIPROCKET_API_SECRET: process.env.SHIPROCKET_API_SECRET || '',
+  SHIPROCKET_WEBHOOK_SECRET: process.env.SHIPROCKET_WEBHOOK_SECRET || process.env.SHIPROCKET_API_SECRET || '',
+  SHIPROCKET_CHECKOUT_ENABLED: process.env.SHIPROCKET_CHECKOUT_ENABLED !== 'false',
+  SHIPROCKET_REQUEST_TIMEOUT_MS: parseInt(process.env.SHIPROCKET_REQUEST_TIMEOUT_MS || '15000', 10),
+  SHIPROCKET_REQUIRE_WEBHOOK_HMAC: process.env.SHIPROCKET_REQUIRE_WEBHOOK_HMAC === 'true',
+  PUBLIC_ASSET_BASE_URL: (process.env.PUBLIC_ASSET_BASE_URL || `http://localhost:${process.env.PORT || '5000'}`).replace(/\/$/, ''),
+  CLIENT_APP_URL: (process.env.CLIENT_APP_URL || 'http://localhost:3000').replace(/\/$/, '')
 };
 
 export const env = ENV;

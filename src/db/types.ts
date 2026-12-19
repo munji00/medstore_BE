@@ -23,7 +23,15 @@ export interface Category {
   id: string;
   name: string;
   slug: string;
+  description?: string | null;
+  imageUrl?: string | null;
+  parentId?: string | null;
   count: number;
+  sortOrder?: number;
+  isActive?: boolean;
+  shiprocketCollectionId?: bigint | number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ProductImage {
@@ -45,6 +53,23 @@ export interface Review {
   label?: string;
   isHidden?: boolean;
   createdAt: string;
+}
+
+export interface ProductCombo {
+  id: string;
+  productId: string;
+  name: string;
+  quantity: number;
+  price: number;
+  mrp?: number;
+  image?: string | null;
+  badge?: string | null;
+  sortOrder?: number;
+  isActive?: boolean;
+  shiprocketVariantId?: bigint | number;
+  product?: any;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface Product {
@@ -73,6 +98,7 @@ export interface Product {
   primaryImage: string;
   secondaryImage: string;
   galleryImages: string[];
+  bottomImages?: string[];
   description: string;
   uses: string[];
   directions: string;
@@ -80,6 +106,7 @@ export interface Product {
   sideEffects: string;
   warnings: string;
   storage: string;
+  attachedCouponIds?: string[];
   substitutes?: {
     id: string;
     name: string;
@@ -88,12 +115,16 @@ export interface Product {
     image: string;
     slug: string;
   }[];
+  combos?: ProductCombo[];
+  shiprocketProductId?: bigint | number;
+  shiprocketDefaultVariantId?: bigint | number;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface CartItem {
   productId: string;
+  comboId?: string;
   quantity: number;
 }
 
@@ -146,6 +177,8 @@ export interface TimelineEvent {
 
 export interface OrderItem {
   productId: string;
+  comboId?: string;
+  comboName?: string;
   name: string;
   price: number;
   mrp: number;
@@ -178,6 +211,14 @@ export interface Order {
   placedAt: string;
   expectedDeliveryDate: string;
   timeline: TimelineEvent[];
+  checkoutSource?: 'NATIVE' | 'SHIPROCKET' | string;
+  shiprocketOrderId?: string;
+  fastrrOrderId?: string;
+  platformOrderId?: string;
+  shiprocketStatus?: string;
+  shippingPlan?: string;
+  rtoPrediction?: string;
+  exactTotal?: number;
   cancellationReason?: string;
   cancelledAt?: string;
   cancellationDetails?: {
@@ -240,4 +281,25 @@ export interface Settings {
   maxCodOrderValue: number;
   defaultReturnWindowDays: number;
   defaultCourier: 'Delhivery' | 'Shiprocket';
+}
+
+export interface Banner {
+  id: string;
+  title: string;
+  imageUrl: string;
+  linkUrl?: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Notice {
+  id: string;
+  text: string;
+  linkUrl?: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
 }

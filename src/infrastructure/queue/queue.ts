@@ -12,7 +12,10 @@ export function createQueue(name: string) {
         connection: {
           host: redisConfig.host,
           port: redisConfig.port,
-          password: redisConfig.password
+          username: redisConfig.username,
+          password: redisConfig.password,
+          db: redisConfig.db,
+          ...(redisConfig.tls ? { tls: redisConfig.tls } : {})
         }
       });
     } catch (e) {

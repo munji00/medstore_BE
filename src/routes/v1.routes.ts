@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { prisma } from '../infrastructure/database/prisma.js';
+import { cache } from '../infrastructure/redis/cache.js';
 import authRoutes from '../modules/auth/auth.routes.js';
 import userRoutes from '../modules/users/user.routes.js';
 import productRoutes from '../modules/products/product.routes.js';
@@ -21,8 +23,10 @@ import reviewRoutes from '../modules/reviews/review.routes.js';
 import notificationRoutes from '../modules/notifications/notification.routes.js';
 import otpRoutes from '../modules/otp/otp.routes.js';
 import searchRoutes from '../modules/search/search.routes.js';
+import { comboRoutes } from '../modules/combos/combo.routes.js';
 import adminRoutes from '../modules/admin/admin.routes.js';
 import analyticsRoutes from '../modules/analytics/analytics.routes.js';
+import shiprocketRoutes from '../modules/shiprocket/shiprocket.routes.js';
 
 const router = Router();
 
@@ -49,7 +53,42 @@ router.use('/reviews', reviewRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/otp', otpRoutes);
 router.use('/search', searchRoutes);
+router.use('/combos', comboRoutes);
 router.use('/admin', adminRoutes);
 router.use('/analytics', analyticsRoutes);
+router.use('/shiprocket', shiprocketRoutes);
+
+// Public Marketing Banners & Notices
+router.get('/banners', async (_req, res) => {
+  try {
+    const cached = await cache.get<any[]>('marketing:banners');
+    if (cached) return res.json({ success: true, data: cached });
+
+    const banners = await prisma.banner.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }]
+    });
+    await cache.set('marketing:banners', banners, 300);
+    return res.json({ success: true, data: banners });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.get('/notices', async (_req, res) => {
+  try {
+    const cached = await cache.get<any[]>('marketing:notices');
+    if (cached) return res.json({ success: true, data: cached });
+
+    const notices = await prisma.notice.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }]
+    });
+    await cache.set('marketing:notices', notices, 300);
+    return res.json({ success: true, data: notices });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
 
 export default router;

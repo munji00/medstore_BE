@@ -52,4 +52,272 @@ export class AdminController {
     const result = await this.service.importProductsCsv(csvContent || '', adminName);
     return ApiResponse.success(res, result, 'Products imported successfully');
   };
+
+  getAnalytics = async (_req: Request, res: Response) => {
+    try {
+      const stats = await this.service.getAnalytics();
+      return res.json({ success: true, data: stats });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  };
+
+  getProducts = async (req: Request, res: Response) => {
+    try {
+      const result = await this.service.getProducts(req.query);
+      return res.json({
+        success: true,
+        data: result.data,
+        total: result.total,
+        page: result.page,
+        limit: result.limit
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message || 'Failed to query products' });
+    }
+  };
+
+  createProduct = async (req: Request, res: Response) => {
+    const body = req.body;
+    if (!body.name || !body.price || !body.category) {
+      return res.status(400).json({ success: false, message: 'Name, price, and category are required.' });
+    }
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const newProduct = await this.service.createProduct(body, adminName);
+      return res.status(201).json({ success: true, data: newProduct });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message || 'Failed to create product' });
+    }
+  };
+
+  updateProduct = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const updatedProduct = await this.service.updateProduct(id, req.body, adminName);
+      return res.json({ success: true, data: updatedProduct });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message || 'Failed to update product' });
+    }
+  };
+
+  deleteProduct = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      await this.service.deleteProduct(id, adminName);
+      return res.json({ success: true, message: 'Product marked as hidden.' });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  };
+
+  updateRating = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const result = await this.service.updateRating(id, req.body, adminName);
+      return res.json({
+        success: true,
+        message: 'Product rating updated and audited successfully.',
+        data: result
+      });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  getOrders = async (req: Request, res: Response) => {
+    try {
+      const result = await this.service.getOrders(req.query);
+      return res.json({
+        success: true,
+        data: result.data,
+        total: result.total,
+        page: result.page,
+        limit: result.limit
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  };
+
+  cancelOrder = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const order = await this.service.cancelOrder(id, req.body, adminName);
+      return res.json({
+        success: true,
+        message: `Order ${order.orderNumber} cancelled successfully.`,
+        data: order
+      });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  getCoupons = async (_req: Request, res: Response) => {
+    try {
+      const coupons = await this.service.getCoupons();
+      return res.json({ success: true, data: coupons });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  };
+
+  createCoupon = async (req: Request, res: Response) => {
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const coupon = await this.service.createCoupon(req.body, adminName);
+      return res.status(201).json({ success: true, data: coupon });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  updateCoupon = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const coupon = await this.service.updateCoupon(id, req.body);
+      return res.json({ success: true, data: coupon });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  deleteCoupon = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      await this.service.deleteCoupon(id);
+      return res.json({ success: true, message: 'Coupon deleted.' });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  getReturns = async (_req: Request, res: Response) => {
+    try {
+      const returns = await this.service.getReturns();
+      return res.json({ success: true, data: returns });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  };
+
+  approveReturn = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const ret = await this.service.approveReturn(id, adminName);
+      return res.json({ success: true, message: 'Return request approved.', data: ret });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  rejectReturn = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    const { reason } = req.body;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const ret = await this.service.rejectReturn(id, reason, adminName);
+      return res.json({ success: true, message: 'Return request rejected.', data: ret });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  upload = async (req: Request, res: Response) => {
+    try {
+      const { data, fileName = 'product.jpg', mimeType = 'image/jpeg', prefix, folder = 'products' } = req.body;
+      const url = await this.service.uploadFile(data, fileName, mimeType, prefix, folder);
+      return res.json({ success: true, url });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  getBanners = async (_req: Request, res: Response) => {
+    try {
+      const banners = await this.service.getBanners();
+      return res.json({ success: true, data: banners });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  };
+
+  createBanner = async (req: Request, res: Response) => {
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const banner = await this.service.createBanner(req.body, adminName);
+      return res.status(201).json({ success: true, data: banner });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  updateBanner = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const banner = await this.service.updateBanner(id, req.body, adminName);
+      return res.json({ success: true, data: banner });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  deleteBanner = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      await this.service.deleteBanner(id, adminName);
+      return res.json({ success: true, message: 'Banner deleted.' });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  getNotices = async (_req: Request, res: Response) => {
+    try {
+      const notices = await this.service.getNotices();
+      return res.json({ success: true, data: notices });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  };
+
+  createNotice = async (req: Request, res: Response) => {
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const notice = await this.service.createNotice(req.body, adminName);
+      return res.status(201).json({ success: true, data: notice });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  updateNotice = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const notice = await this.service.updateNotice(id, req.body, adminName);
+      return res.json({ success: true, data: notice });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
+
+  deleteNotice = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      await this.service.deleteNotice(id, adminName);
+      return res.json({ success: true, message: 'Notice deleted.' });
+    } catch (err: any) {
+      return res.status(404).json({ success: false, message: err.message });
+    }
+  };
 }

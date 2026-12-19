@@ -3,51 +3,94 @@ import { store } from '../../db/store.js';
 
 export class ProductRepository {
   async findMany(filter: any, skip: number, take: number, orderBy: any) {
-    try {
-      const items = await prisma.product.findMany({
-        where: filter,
-        skip,
-        take,
-        orderBy
-      });
-      if (items && items.length) {
-        const count = await prisma.product.count({ where: filter });
-        return { items, count };
-      }
-    } catch (e) {}
+    const where: any = {};
+    const andConditions: any[] = [];
 
-    // In-memory fallback
-    let list = store.products.filter(p => p.status === 'Published');
     if (filter.search) {
-      const q = filter.search.toLowerCase();
-      list = list.filter(p => p.name.toLowerCase().includes(q) || p.shortBenefit.toLowerCase().includes(q));
-    }
-    if (filter.category) {
-      list = list.filter(p => p.category.toLowerCase() === filter.category.toLowerCase() || p.dosageForm.toLowerCase() === filter.category.toLowerCase());
-    }
-    if (filter.stock) {
-      if (filter.stock === 'in_stock') list = list.filter(p => p.stock > 0);
-      else if (filter.stock === 'out_of_stock') list = list.filter(p => p.stock === 0);
-    }
-    if (filter.maxPrice) {
-      list = list.filter(p => p.price <= filter.maxPrice);
+      andConditions.push({
+        OR: [
+          { name: { contains: filter.search, mode: 'insensitive' } },
+          { shortBenefit: { contains: filter.search, mode: 'insensitive' } }
+        ]
+      });
     }
 
-    const count = 305;
-    const items = list.slice(skip, skip + take);
-    return { items, count };
+    if (filter.category) {
+      const cats = filter.category.split(',').map((c: string) => c.trim()).filter(Boolean);
+      andConditions.push({
+        OR: [
+          { categoryId: { in: cats } },
+          { category: { name: { in: cats, mode: 'insensitive' } } },
+          { category: { slug: { in: cats, mode: 'insensitive' } } },
+          { dosageForm: { in: cats, mode: 'insensitive' } }
+        ]
+      });
+    }
+
+    if (filter.dosageForm) {
+      const forms = filter.dosageForm.split(',').map((f: string) => f.trim()).filter(Boolean);
+      where.dosageForm = { in: forms, mode: 'insensitive' };
+    }
+
+    if (filter.stock) {
+      if (filter.stock === 'in_stock') where.stock = { gt: 0 };
+      else if (filter.stock === 'out_of_stock') where.stock = 0;
+    }
+
+    if (filter.maxPrice) {
+      where.price = { lte: Math.round(Number(filter.maxPrice)) };
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
+    }
+
+    try {
+      const [items, count] = await Promise.all([
+        prisma.product.findMany({
+          where,
+          skip,
+          take,
+          orderBy,
+          include: {
+            images: true,
+            category: true,
+            combos: {
+              where: { isActive: true },
+              orderBy: [{ sortOrder: 'asc' }, { quantity: 'asc' }]
+            }
+          }
+        }),
+        prisma.product.count({ where })
+      ]);
+      return { items, count };
+    } catch (e: any) {
+      console.error('ProductRepository findMany error:', e.message);
+      return { items: [], count: 0 };
+    }
   }
 
   async findBySlugOrId(idOrSlug: string) {
     try {
-      const item = await prisma.product.findFirst({
+      return await prisma.product.findFirst({
         where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
-        include: { reviews: true }
+        include: {
+          category: true,
+          reviews: {
+            where: { isHidden: false },
+            orderBy: { createdAt: 'desc' }
+          },
+          images: true,
+          combos: {
+            where: { isActive: true },
+            orderBy: [{ sortOrder: 'asc' }, { quantity: 'asc' }]
+          }
+        }
       });
-      if (item) return item;
-    } catch (e) {}
-
-    return store.products.find(p => p.id === idOrSlug || p.slug === idOrSlug) || null;
+    } catch (e: any) {
+      console.error('ProductRepository findBySlugOrId error:', e.message);
+      return null;
+    }
   }
 
   async create(data: any) {

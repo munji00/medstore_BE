@@ -101,13 +101,18 @@ model Address {
 }
 
 model Category {
-  id        String   @id @default(uuid())
-  name      String
-  slug      String   @unique
-  parentId  String?
-  count     Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                     String   @id @default(uuid())
+  name                   String
+  slug                   String   @unique
+  description            String?
+  imageUrl               String?
+  parentId               String?
+  count                  Int      @default(0)
+  sortOrder              Int      @default(0)
+  isActive               Boolean  @default(true)
+  shiprocketCollectionId BigInt?  @unique
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   products Product[]
 
@@ -141,7 +146,7 @@ model Product {
   mrp             Int
   price           Int
   discountPercent Int      @default(0)
-  rating          Float    @default(5.0)
+  rating          Float    @default(0)
   reviewCount     Int      @default(0)
   ratingOverride  Float?
   stock           Int      @default(0)
@@ -152,21 +157,27 @@ model Product {
   primaryImage    String
   secondaryImage  String
   galleryImages   String[] @default([])
+  bottomImages    String[] @default([])
   description     String
   uses            String[] @default([])
   directions      String?
   composition     String?
   sideEffects     String?
   warnings        String?
-  storage         String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  storage                  String?
+  attachedCouponIds        String[] @default([])
+  shiprocketProductId      BigInt?  @unique
+  shiprocketDefaultVariantId BigInt? @unique
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
 
   category Category  @relation(fields: [categoryId], references: [id])
   brand    Brand?    @relation(fields: [brandId], references: [id])
   images   ProductImage[]
   variants ProductVariant[]
   reviews  Review[]
+  coupons  ProductCoupon[]
+  combos ProductCombo[] @relation("ProductCombos")
 
   @@index([slug])
   @@index([categoryId])
@@ -174,14 +185,15 @@ model Product {
 }
 
 model ProductVariant {
-  id        String  @id @default(uuid())
-  productId String
-  name      String
-  sku       String  @unique
-  packSize  String
-  price     Int
-  mrp       Int
-  stock     Int     @default(0)
+  id                  String  @id @default(uuid())
+  productId           String
+  name                String
+  sku                 String  @unique
+  packSize            String
+  price               Int
+  mrp                 Int
+  stock               Int     @default(0)
+  shiprocketVariantId BigInt? @unique
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
@@ -201,22 +213,47 @@ model ProductImage {
 }
 
 model Review {
-  id         String   @id @default(uuid())
-  productId  String
-  userId     String?
-  userName   String
-  rating     Int
-  text       String
-  isVerified Boolean  @default(true)
-  isDummy    Boolean  @default(false)
-  label      String?
-  isHidden   Boolean  @default(false)
-  createdAt  DateTime @default(now())
+  id           String   @id @default(uuid())
+  productId    String
+  userId       String?
+  userName     String
+  rating       Int
+  title        String?
+  text         String
+  isVerified   Boolean  @default(true)
+  isDummy      Boolean  @default(false)
+  label        String?
+  helpfulCount Int      @default(0)
+  images       String[] @default([])
+  isHidden     Boolean  @default(false)
+  createdAt    DateTime @default(now())
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  @@index([productId])
   @@map("reviews")
+}
+
+model ProductCombo {
+  id                  String   @id @default(uuid())
+  productId           String
+  name                String   @default("Pack of 2")
+  quantity            Int      @default(2)
+  price               Int
+  mrp                 Int?
+  image               String?
+  badge               String?
+  sortOrder           Int      @default(0)
+  isActive            Boolean  @default(true)
+  shiprocketVariantId BigInt?  @unique
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  product     Product  @relation("ProductCombos", fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_combos")
 }
 
 model Wishlist {
@@ -246,12 +283,27 @@ model Coupon {
   perUserLimit Int        @default(1)
   isActive     Boolean    @default(true)
   isDeleted    Boolean    @default(false)
+  applicableProductIds String[] @default([])
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  redemptions CouponRedemption[]
+  redemptions    CouponRedemption[]
+  productCoupons ProductCoupon[]
 
   @@map("coupons")
+}
+
+model ProductCoupon {
+  id        String   @id @default(uuid())
+  productId String
+  couponId  String
+  createdAt DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  coupon  Coupon  @relation(fields: [couponId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, couponId])
+  @@map("product_coupons")
 }
 
 model CouponRedemption {
@@ -268,42 +320,122 @@ model CouponRedemption {
 }
 
 model Order {
-  id                  String        @id @default(uuid())
-  orderNumber         String        @unique
-  userId              String
-  customerName        String
-  customerMobile      String
-  addressSnapshot     Json
-  subtotal            Int
-  couponDiscount      Int           @default(0)
-  couponCode          String?
-  deliveryFee         Int           @default(0)
-  codFee              Int           @default(0)
-  total               Int
-  paymentMethod       PaymentMethod @default(UPI)
-  paymentStatus       PaymentStatus @default(PENDING)
-  courier             String        @default("Delhivery")
-  awbNumber           String?
-  courierTrackingUrl  String?
-  status              OrderStatus   @default(CONFIRMED)
-  placedAt            DateTime      @default(now())
+  id                   String        @id @default(uuid())
+  orderNumber          String        @unique
+  userId               String
+  customerName         String
+  customerMobile       String
+  customerEmail        String?
+  addressSnapshot      Json
+  billingAddressSnapshot Json?
+  subtotal             Int
+  couponDiscount       Int           @default(0)
+  prepaidDiscount      Int           @default(0)
+  couponCode           String?
+  deliveryFee          Int           @default(0)
+  codFee               Int           @default(0)
+  total                Int
+  exactTotal           Float?
+  paymentMethod        PaymentMethod @default(UPI)
+  paymentStatus        PaymentStatus @default(PENDING)
+  paymentGateway       String?
+  paymentTxnId         String?
+  pgTransactionId      String?
+  courier              String        @default("Delhivery")
+  awbNumber            String?
+  courierTrackingUrl   String?
+  status               OrderStatus   @default(CONFIRMED)
+  checkoutSource       String        @default("NATIVE")
+  shiprocketOrderId    String?       @unique
+  fastrrOrderId        String?
+  platformOrderId      String?
+  shiprocketStatus     String?
+  shippingPlan         String?
+  rtoPrediction        String?
+  stockDeducted        Boolean       @default(false)
+  placedAt             DateTime      @default(now())
   expectedDeliveryDate String?
-  cancellationReason  String?
-  cancelledAt         DateTime?
-  timelineSnapshot    Json?
+  cancellationReason   String?
+  cancelledAt          DateTime?
+  timelineSnapshot     Json?
+  rawShiprocketPayload Json?
 
-  user  User        @relation(fields: [userId], references: [id])
-  items OrderItem[]
+  user              User               @relation(fields: [userId], references: [id])
+  items             OrderItem[]
+  shiprocketRefunds ShiprocketRefund[]
 
   @@index([userId])
   @@index([orderNumber])
+  @@index([shiprocketOrderId])
+  @@index([fastrrOrderId])
   @@map("orders")
+}
+
+model ShiprocketCheckoutSession {
+  id                String   @id @default(uuid())
+  shiprocketOrderId String   @unique
+  cartId            String
+  userId            String?
+  token             String
+  expiresAt         DateTime
+  redirectUrl       String
+  status            String   @default("CREATED")
+  cartSnapshot      Json
+  reconciledOrderId String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([cartId])
+  @@index([status])
+  @@map("shiprocket_checkout_sessions")
+}
+
+model ShiprocketWebhookEvent {
+  id                String    @id @default(uuid())
+  deliveryKey       String    @unique
+  shiprocketOrderId String
+  eventStatus       String
+  hmacVerified      Boolean   @default(false)
+  sourceVerified    Boolean   @default(false)
+  processStatus     String    @default("RECEIVED")
+  attempts          Int       @default(0)
+  errorMessage      String?
+  payload           Json
+  receivedAt        DateTime  @default(now())
+  processedAt       DateTime?
+
+  @@index([shiprocketOrderId])
+  @@index([processStatus])
+  @@map("shiprocket_webhook_events")
+}
+
+model ShiprocketRefund {
+  id                String   @id @default(uuid())
+  idempotencyKey    String   @unique
+  orderId           String
+  shiprocketOrderId String
+  amount            Float
+  reason            String?
+  refundRefId       String?
+  transactionId     String?
+  status            String   @default("INITIATED")
+  responsePayload   Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([shiprocketOrderId])
+  @@map("shiprocket_refunds")
 }
 
 model OrderItem {
   id           String  @id @default(uuid())
   orderId      String
   productId    String
+  comboId      String?
+  comboName    String?
   nameSnapshot String
   price        Int
   mrp          Int
@@ -372,4 +504,29 @@ model Setting {
   updatedAt   DateTime @updatedAt
 
   @@map("settings")
+}
+
+model Banner {
+  id          String   @id @default(uuid())
+  title       String
+  imageUrl    String
+  linkUrl     String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("banners")
+}
+
+model Notice {
+  id          String   @id @default(uuid())
+  text        String
+  linkUrl     String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("notices")
 }
