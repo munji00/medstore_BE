@@ -42,7 +42,8 @@ export class CategoryController {
       const updated = await this.service.updateCategory(id, req.body, adminName);
       return ApiResponse.success(res, updated, 'Category updated successfully');
     } catch (err: any) {
-      return res.status(500).json({ success: false, message: err.message || 'Error updating category' });
+      const status = err.message === 'Category not found' ? 404 : 500;
+      return res.status(status).json({ success: false, message: err.message || 'Error updating category' });
     }
   };
 

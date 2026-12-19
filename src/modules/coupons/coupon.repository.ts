@@ -6,7 +6,7 @@ export class CouponRepository {
   async findAll(): Promise<Coupon[]> {
     try {
       const items = await prisma.coupon.findMany();
-      if (items && items.length) return items as any;
+      return items as any;
     } catch (e) {}
 
     return store.coupons.filter(c => !c.isDeleted);
@@ -15,7 +15,7 @@ export class CouponRepository {
   async findByCode(code: string): Promise<Coupon | null> {
     try {
       const item = await prisma.coupon.findUnique({ where: { code: code.toUpperCase() } });
-      if (item) return item as any;
+      return (item as any) || null;
     } catch (e) {}
 
     return store.coupons.find(c => c.code.toUpperCase() === code.toUpperCase() && !c.isDeleted) || null;

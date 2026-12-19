@@ -58,9 +58,17 @@ export class LocalStorageService implements IStorageService {
 
   async deleteFile(fileKey: string): Promise<boolean> {
     try {
-      // Handle paths like /uploads/products/file.jpg or products/file.jpg or file.jpg
-      let relPath = fileKey.replace(/^\/?(uploads\/)?/, '');
-      const filePath = path.join(this.uploadDir, relPath);
+      if (!fileKey || typeof fileKey !== 'string') return false;
+      const trimmed = fileKey.trim();
+      if (!trimmed.startsWith('/uploads/') && !trimmed.startsWith('uploads/')) {
+        return false;
+      }
+      const relPath = trimmed.replace(/^\/?uploads\//, '');
+      const baseDir = path.resolve(this.uploadDir);
+      const filePath = path.resolve(baseDir, relPath);
+      if (!filePath.startsWith(`${baseDir}${path.sep}`)) {
+        return false;
+      }
       if (fs.existsSync(filePath)) {
         await fs.promises.unlink(filePath);
         return true;

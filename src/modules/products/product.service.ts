@@ -98,7 +98,7 @@ export class ProductService {
     internalReason: string;
     adminName?: string;
   }) {
-    const product: any = await this.getProductByIdOrSlug(productId);
+    const product: any = await this.repo.findBySlugOrId(productId, true);
     if (!product) {
       throw new AppError(404, ErrorCodes.RESOURCE_NOT_FOUND, 'Product not found');
     }

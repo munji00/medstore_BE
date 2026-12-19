@@ -6,6 +6,10 @@ export class ProductRepository {
     const where: any = {};
     const andConditions: any[] = [];
 
+    if (!filter.includeHidden) {
+      where.status = { equals: 'Published', mode: 'insensitive' };
+    }
+
     if (filter.search) {
       andConditions.push({
         OR: [
@@ -70,10 +74,14 @@ export class ProductRepository {
     }
   }
 
-  async findBySlugOrId(idOrSlug: string) {
+  async findBySlugOrId(idOrSlug: string, includeHidden = false) {
     try {
+      const where: any = { OR: [{ id: idOrSlug }, { slug: idOrSlug }] };
+      if (!includeHidden) {
+        where.status = { equals: 'Published', mode: 'insensitive' };
+      }
       return await prisma.product.findFirst({
-        where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
+        where,
         include: {
           category: true,
           reviews: {

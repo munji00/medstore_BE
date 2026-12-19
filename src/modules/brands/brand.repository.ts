@@ -6,7 +6,7 @@ export class BrandRepository {
   async findAll(): Promise<Brand[]> {
     try {
       const items = await prisma.brand.findMany();
-      if (items && items.length) return items;
+      return items;
     } catch (e) {}
 
     const brandsSet = new Set<string>();

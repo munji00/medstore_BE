@@ -7,32 +7,32 @@ export class CategoryRepository {
   async findAll(includeHidden = false): Promise<Category[]> {
     try {
       const where = includeHidden ? {} : { isActive: true };
+      const productCountInclude = includeHidden
+        ? { _count: { select: { products: true } } }
+        : { _count: { select: { products: { where: { status: { equals: 'Published', mode: 'insensitive' as const } } } } } };
       const items = await prisma.category.findMany({
         where,
-        include: { _count: { select: { products: true } } },
+        include: productCountInclude,
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
       });
-      if (items && items.length) {
-        return items.map((c: any) => ({
-          id: c.id,
-          name: c.name,
-          slug: c.slug,
-          description: c.description || null,
-          imageUrl: c.imageUrl || null,
-          parentId: c.parentId || null,
-          sortOrder: c.sortOrder ?? 0,
-          isActive: c.isActive ?? true,
-          count: c._count?.products || 0,
-          productsCount: c._count?.products || 0,
-          createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : undefined,
-          updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : undefined
-        }));
-      }
+      return items.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        description: c.description || null,
+        imageUrl: c.imageUrl || null,
+        parentId: c.parentId || null,
+        sortOrder: c.sortOrder ?? 0,
+        isActive: c.isActive ?? true,
+        count: c._count?.products || 0,
+        productsCount: c._count?.products || 0,
+        createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : undefined,
+        updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : undefined
+      }));
     } catch (e: any) {
       console.error('Error in CategoryRepository.findAll:', e.message);
+      return [];
     }
-
-    return store.categories as any;
   }
 
   async findById(id: string): Promise<any | null> {
@@ -56,28 +56,26 @@ export class CategoryRepository {
           }
         }
       });
-      if (cat) {
-        return {
-          id: cat.id,
-          name: cat.name,
-          slug: cat.slug,
-          description: cat.description || null,
-          imageUrl: cat.imageUrl || null,
-          parentId: cat.parentId || null,
-          sortOrder: cat.sortOrder ?? 0,
-          isActive: cat.isActive ?? true,
-          count: cat._count?.products || 0,
-          productsCount: cat._count?.products || 0,
-          products: cat.products || [],
-          createdAt: cat.createdAt ? new Date(cat.createdAt).toISOString() : undefined,
-          updatedAt: cat.updatedAt ? new Date(cat.updatedAt).toISOString() : undefined
-        };
-      }
+      if (!cat) return null;
+      return {
+        id: cat.id,
+        name: cat.name,
+        slug: cat.slug,
+        description: cat.description || null,
+        imageUrl: cat.imageUrl || null,
+        parentId: cat.parentId || null,
+        sortOrder: cat.sortOrder ?? 0,
+        isActive: cat.isActive ?? true,
+        count: cat._count?.products || 0,
+        productsCount: cat._count?.products || 0,
+        products: cat.products || [],
+        createdAt: cat.createdAt ? new Date(cat.createdAt).toISOString() : undefined,
+        updatedAt: cat.updatedAt ? new Date(cat.updatedAt).toISOString() : undefined
+      };
     } catch (e: any) {
       console.error('Error in CategoryRepository.findById:', e.message);
+      return null;
     }
-
-    return store.categories.find(c => c.id === id || c.slug === id) || null;
   }
 
   async create(data: {
@@ -170,6 +168,11 @@ export class CategoryRepository {
     if (data.parentId !== undefined) updateData.parentId = data.parentId;
 
     try {
+      const existing = await prisma.category.findUnique({ where: { id } });
+      if (!existing) {
+        throw new Error('Category not found');
+      }
+
       const updated = await prisma.category.update({
         where: { id },
         data: updateData,
