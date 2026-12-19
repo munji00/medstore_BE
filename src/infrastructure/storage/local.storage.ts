@@ -2,23 +2,39 @@ import fs from 'fs';
 import path from 'path';
 import { IStorageService } from './storage.interface.js';
 
+export function resolveUploadsDir(): string {
+  if (process.env.UPLOADS_DIR) {
+    const customDir = path.resolve(process.env.UPLOADS_DIR);
+    if (!fs.existsSync(customDir)) fs.mkdirSync(customDir, { recursive: true });
+    return customDir;
+  }
+
+  const rootClient = path.resolve(process.cwd(), 'client');
+  const parentClient = path.resolve(process.cwd(), '../client');
+
+  if (fs.existsSync(rootClient)) {
+    const dir = path.join(rootClient, 'public/uploads');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+  if (fs.existsSync(parentClient)) {
+    const dir = path.join(parentClient, 'public/uploads');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  const localServerUploads = path.resolve(process.cwd(), 'uploads');
+  if (!fs.existsSync(localServerUploads)) {
+    fs.mkdirSync(localServerUploads, { recursive: true });
+  }
+  return localServerUploads;
+}
+
 export class LocalStorageService implements IStorageService {
   private uploadDir: string;
 
   constructor() {
-    // Resolve client/public/uploads whether running from server/ or root
-    const rootUploads = path.resolve(process.cwd(), 'client/public/uploads');
-    const parentUploads = path.resolve(process.cwd(), '../client/public/uploads');
-    
-    if (fs.existsSync(rootUploads)) {
-      this.uploadDir = rootUploads;
-    } else if (fs.existsSync(parentUploads)) {
-      this.uploadDir = parentUploads;
-    } else {
-      // Create in root or parent
-      this.uploadDir = fs.existsSync(path.resolve(process.cwd(), 'client')) ? rootUploads : parentUploads;
-      fs.mkdirSync(this.uploadDir, { recursive: true });
-    }
+    this.uploadDir = resolveUploadsDir();
 
     // Pre-create category subdirectories
     const subfolders = ['products', 'banners', 'combos', 'categories'];
@@ -59,7 +75,14 @@ export class LocalStorageService implements IStorageService {
   async deleteFile(fileKey: string): Promise<boolean> {
     try {
       if (!fileKey || typeof fileKey !== 'string') return false;
-      const trimmed = fileKey.trim();
+      let trimmed = fileKey.trim();
+      if (/^https?:\/\//i.test(trimmed)) {
+        try {
+          trimmed = new URL(trimmed).pathname;
+        } catch {
+          return false;
+        }
+      }
       if (!trimmed.startsWith('/uploads/') && !trimmed.startsWith('uploads/')) {
         return false;
       }
