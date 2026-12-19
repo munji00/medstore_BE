@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { prisma } from '../../infrastructure/database/prisma.js';
-import { storageService } from '../../infrastructure/storage/index.js';
+import { storageService, resolveUploadsDir } from '../../infrastructure/storage/index.js';
 import { cache } from '../../infrastructure/redis/cache.js';
 import { RedisKeys } from '../../infrastructure/redis/keys.js';
 import { store } from '../../db/store.js';
@@ -25,18 +25,26 @@ async function ensurePrefixedWithProductId(
     return await processImagePayload(imageUrl, `${productId}-${kind}`, folder);
   }
 
+  let normalizedUrl = imageUrl;
+  if (/^https?:\/\//i.test(normalizedUrl)) {
+    try {
+      const parsed = new URL(normalizedUrl);
+      if (parsed.pathname.startsWith('/uploads/')) {
+        normalizedUrl = parsed.pathname;
+      }
+    } catch {}
+  }
+
   // If it's an uploaded file in /uploads/
-  if (imageUrl.startsWith('/uploads/')) {
-    const rootUploads = path.resolve(process.cwd(), 'client/public/uploads');
-    const parentUploads = path.resolve(process.cwd(), '../client/public/uploads');
-    const baseUploadDir = fs.existsSync(rootUploads) ? rootUploads : parentUploads;
+  if (normalizedUrl.startsWith('/uploads/')) {
+    const baseUploadDir = resolveUploadsDir();
 
     const folderDir = path.join(baseUploadDir, folder);
     if (!fs.existsSync(folderDir)) {
       fs.mkdirSync(folderDir, { recursive: true });
     }
 
-    const fileName = path.basename(imageUrl);
+    const fileName = path.basename(normalizedUrl);
     const ext = path.extname(fileName) || '.jpg';
     let cleanName = path.basename(fileName, ext).replace(/^\d+[-_]?/, '');
     cleanName = cleanName.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -44,8 +52,8 @@ async function ensurePrefixedWithProductId(
     const newFilePath = path.join(folderDir, newFileName);
 
     // If already properly placed
-    if (imageUrl === `/uploads/${folder}/${newFileName}`) {
-      return imageUrl;
+    if (normalizedUrl === `/uploads/${folder}/${newFileName}`) {
+      return normalizedUrl;
     }
 
     // Locate source file in either base uploads or existing folder
@@ -66,13 +74,13 @@ async function ensurePrefixedWithProductId(
       }
     }
 
-    if (imageUrl.startsWith(`/uploads/${folder}/`)) {
-      return imageUrl;
+    if (normalizedUrl.startsWith(`/uploads/${folder}/`)) {
+      return normalizedUrl;
     }
     return `/uploads/${folder}/${fileName}`;
   }
 
-  return imageUrl;
+  return normalizedUrl;
 }
 
 // Helper: Persist product and related images & coupons to PostgreSQL

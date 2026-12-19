@@ -9,6 +9,7 @@ import routes from './routes/index.js';
 import { shiprocketCatalogRouter, shiprocketWebhookRouter } from './modules/shiprocket/shiprocket.routes.js';
 import { openApiSpec } from './docs/openapi.spec.js';
 import { bigIntJsonReplacer } from './common/utils/json.js';
+import { resolveUploadsDir } from './infrastructure/storage/local.storage.js';
 
 export const app = express();
 
@@ -44,6 +45,9 @@ app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec, {
 // Shiprocket Custom Integration Root Endpoints
 app.use('/catalog', shiprocketCatalogRouter);
 app.use('/webhooks/shiprocket', shiprocketWebhookRouter);
+
+// Serve uploaded product, banner, combo & category assets
+app.use('/uploads', express.static(resolveUploadsDir()));
 
 // API Routes
 app.use('/api', routes);
