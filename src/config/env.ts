@@ -1,4 +1,9 @@
 import dotenv from 'dotenv';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
 export const ENV = {
@@ -15,6 +20,8 @@ export const ENV = {
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '30d',
   ADMIN_USERNAME: process.env.ADMIN_USERNAME || 'admin',
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'admin@medstore2026',
+  ADMIN_EMAIL: process.env.ADMIN_EMAIL || 'admin@medstore.com',
+  ADMIN_MOBILE: process.env.ADMIN_MOBILE || '+919999999999',
   CORS_ORIGIN: (process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:3001,http://localhost:5173').split(','),
   DEFAULT_DELIVERY_FEE: parseInt(process.env.DEFAULT_DELIVERY_FEE || '40', 10),
   FREE_DELIVERY_THRESHOLD: parseInt(process.env.FREE_DELIVERY_THRESHOLD || '500', 10),

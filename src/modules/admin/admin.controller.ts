@@ -3,22 +3,46 @@ import jwt from 'jsonwebtoken';
 import { AdminService } from './admin.service.js';
 import { ApiResponse } from '../../common/utils/api-response.js';
 import { ENV } from '../../config/env.js';
+import { prisma } from '../../infrastructure/database/prisma.js';
+import { verifyAdminPassword } from '../../infrastructure/database/bootstrap-admin.js';
 
 export class AdminController {
   private service = new AdminService();
 
   login = async (req: Request, res: Response) => {
-    const { username, password } = req.body;
-    if (
-      username === ENV.ADMIN_USERNAME &&
-      password === ENV.ADMIN_PASSWORD
-    ) {
+    const { username, password } = req.body || {};
+    let isValid = false;
+    let adminId = 'admin-root';
+    let adminName = 'Admin User';
+
+    try {
+      const [userSetting, passSetting, adminUser] = await Promise.all([
+        prisma.setting.findUnique({ where: { key: 'admin_username' } }),
+        prisma.setting.findUnique({ where: { key: 'admin_password_hash' } }),
+        prisma.user.findFirst({ where: { role: 'ADMIN' } })
+      ]);
+
+      if (adminUser) {
+        adminId = adminUser.id;
+        adminName = adminUser.name || adminName;
+      }
+
+      if (userSetting && passSetting) {
+        isValid = username === userSetting.value && verifyAdminPassword(String(password || ''), passSetting.value);
+      } else {
+        isValid = username === ENV.ADMIN_USERNAME && password === ENV.ADMIN_PASSWORD;
+      }
+    } catch {
+      isValid = username === ENV.ADMIN_USERNAME && password === ENV.ADMIN_PASSWORD;
+    }
+
+    if (isValid) {
       const token = jwt.sign(
-        { id: 'admin-root', role: 'ADMIN', name: 'Admin User', username },
+        { id: adminId, role: 'ADMIN', name: adminName, username },
         ENV.JWT_SECRET,
         { expiresIn: '7d' }
       );
-      return ApiResponse.success(res, { token, user: { username, role: 'ADMIN', name: 'Admin User' } }, 'Admin login successful');
+      return ApiResponse.success(res, { token, user: { id: adminId, username, role: 'ADMIN', name: adminName } }, 'Admin login successful');
     }
     return res.status(401).json({ success: false, message: 'Invalid admin username or password' });
   };
@@ -53,9 +77,10 @@ export class AdminController {
     return ApiResponse.success(res, result, 'Products imported successfully');
   };
 
-  getAnalytics = async (_req: Request, res: Response) => {
+  getAnalytics = async (req: Request, res: Response) => {
     try {
-      const stats = await this.service.getAnalytics();
+      const range = typeof req.query.range === 'string' ? req.query.range : '30d';
+      const stats = await this.service.getAnalytics(range);
       return res.json({ success: true, data: stats });
     } catch (err: any) {
       return res.status(500).json({ success: false, message: err.message });
@@ -107,9 +132,10 @@ export class AdminController {
     try {
       const adminName = (req as any).user?.name || 'Admin';
       await this.service.deleteProduct(id, adminName);
-      return res.json({ success: true, message: 'Product marked as hidden.' });
+      return res.json({ success: true, message: 'Product deleted permanently.' });
     } catch (err: any) {
-      return res.status(500).json({ success: false, message: err.message });
+      const status = err.message === 'Product not found' ? 404 : 500;
+      return res.status(status).json({ success: false, message: err.message });
     }
   };
 

@@ -88,9 +88,7 @@ export class OrderRepository {
         orderBy: { placedAt: 'desc' },
         include: { items: true }
       });
-      if (items && items.length) {
-        return items.map(mapDbOrderToDto);
-      }
+      return items.map(mapDbOrderToDto);
     } catch {}
 
     let list = [...store.orders];

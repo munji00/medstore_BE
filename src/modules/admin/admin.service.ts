@@ -100,6 +100,9 @@ async function persistProductToPostgres(prod: Product) {
       if (defaultCat) {
         categoryId = defaultCat.id;
         prod.categoryId = defaultCat.id;
+        prod.category = defaultCat.name;
+      } else {
+        throw new Error('No category found. Please create a category from the Admin Panel first.');
       }
     }
 
@@ -245,6 +248,72 @@ async function persistProductToPostgres(prod: Product) {
   }
 }
 
+async function resolveProductImageAssets(id: string, body: any, existing?: any) {
+  const savedByRaw = new Map<string, string>();
+  const saveOnce = async (raw: string | undefined, roleName: string): Promise<string> => {
+    if (!raw || typeof raw !== 'string') return '';
+    if (savedByRaw.has(raw)) return savedByRaw.get(raw)!;
+    const saved = await ensurePrefixedWithProductId(raw, id, roleName);
+    if (saved) savedByRaw.set(raw, saved);
+    return saved;
+  };
+
+  const rawPrimary = body.primaryImage !== undefined ? body.primaryImage : existing?.primaryImage;
+  const primaryImage = (await saveOnce(rawPrimary, 'primary')) || '/dummy-product.jpg';
+  const hasRealPrimary = primaryImage !== '/dummy-product.jpg';
+
+  const rawGalleryList: string[] = Array.isArray(body.galleryImages)
+    ? body.galleryImages
+    : Array.isArray(body.secondaryImages)
+      ? body.secondaryImages
+      : (Array.isArray(existing?.galleryImages) ? existing.galleryImages : []);
+
+  const cleanGalleryRaw = rawGalleryList.filter(
+    (img) => typeof img === 'string' && img.length > 0 && !(hasRealPrimary && img === '/dummy-product.jpg')
+  );
+
+  const rawSecondaryInput = body.secondaryImage !== undefined
+    ? body.secondaryImage
+    : (cleanGalleryRaw[0] || existing?.secondaryImage || '');
+
+  let secondaryImage = '';
+  if (rawSecondaryInput && rawSecondaryInput !== rawPrimary && !(hasRealPrimary && rawSecondaryInput === '/dummy-product.jpg')) {
+    secondaryImage = await saveOnce(rawSecondaryInput, 'secondary');
+  }
+
+  const galleryImages: string[] = [];
+  for (let i = 0; i < cleanGalleryRaw.length; i++) {
+    const rawImg = cleanGalleryRaw[i];
+    if (rawImg === rawPrimary) continue;
+    const savedUrl = await saveOnce(rawImg, i === 0 && !secondaryImage ? 'secondary' : `gallery-${i + 1}`);
+    if (savedUrl && savedUrl !== primaryImage && !galleryImages.includes(savedUrl)) {
+      galleryImages.push(savedUrl);
+    }
+  }
+
+  if (!secondaryImage && galleryImages.length > 0) {
+    secondaryImage = galleryImages[0];
+  } else if (secondaryImage && !galleryImages.includes(secondaryImage) && secondaryImage !== primaryImage) {
+    galleryImages.unshift(secondaryImage);
+  }
+
+  const bottomImages: string[] = [];
+  const rawBottomList = Array.isArray(body.bottomImages) ? body.bottomImages : undefined;
+  if (rawBottomList) {
+    for (let i = 0; i < rawBottomList.length; i++) {
+      const savedUrl = await saveOnce(rawBottomList[i], `bottom-${i + 1}`);
+      if (savedUrl) bottomImages.push(savedUrl);
+    }
+  }
+
+  return {
+    primaryImage,
+    secondaryImage: secondaryImage || primaryImage,
+    galleryImages,
+    bottomImages: rawBottomList ? bottomImages : undefined
+  };
+}
+
 export class AdminService {
   async getSettings() {
     return store.settings;
@@ -300,73 +369,155 @@ export class AdminService {
     return { importedCount: imported };
   }
 
-  async getAnalytics() {
-    const paidOrders = store.orders.filter(o => o.paymentStatus === 'Paid');
-    const revenue = paidOrders.reduce((sum, o) => sum + (o.total || 0), 0) || 1284500;
-    const ordersCount = store.orders.length || 1420;
-    const aov = ordersCount > 0 ? Math.round(revenue / ordersCount) : 890;
+  async getAnalytics(range: string = '30d') {
+    const now = new Date();
+    let sinceDate: Date | undefined;
+    const normRange = range.toLowerCase();
+    if (normRange === 'today') {
+      sinceDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    } else if (normRange.includes('7')) {
+      sinceDate = new Date(now.getTime() - 7 * 86400000);
+    } else if (normRange.includes('30')) {
+      sinceDate = new Date(now.getTime() - 30 * 86400000);
+    }
 
+    const orderWhere: any = sinceDate ? { placedAt: { gte: sinceDate } } : {};
+
+    let orders: any[] = [];
+    let customerCount = 0;
+    let returnCount = 0;
+    let checkoutSessionsCount = 0;
+    let dbCategories: any[] = [];
+    let dbProducts: any[] = [];
+    let dbCoupons: any[] = [];
+
+    try {
+      [orders, customerCount, returnCount, checkoutSessionsCount, dbCategories, dbProducts, dbCoupons] = await Promise.all([
+        prisma.order.findMany({
+          where: orderWhere,
+          include: { items: true }
+        }),
+        prisma.user.count({ where: { role: 'CUSTOMER' } }),
+        prisma.returnRequest.count(sinceDate ? { where: { createdAt: { gte: sinceDate } } } : undefined),
+        prisma.shiprocketCheckoutSession.count(sinceDate ? { where: { createdAt: { gte: sinceDate } } } : undefined),
+        prisma.category.findMany({ include: { products: { select: { id: true } } } }),
+        prisma.product.findMany({ select: { id: true, name: true, categoryId: true, price: true, rating: true } }),
+        prisma.coupon.findMany({ where: { isDeleted: false } })
+      ]);
+    } catch {
+      orders = [];
+    }
+
+    const ordersCount = orders.length;
+    const paidOrders = orders.filter(o => o.paymentStatus === 'PAID');
+    const revenue = paidOrders.reduce((sum, o) => sum + Number(o.exactTotal ?? o.total ?? 0), 0);
+    const totalOrderValue = orders.reduce((sum, o) => sum + Number(o.exactTotal ?? o.total ?? 0), 0);
+    const aov = ordersCount > 0 ? Math.round(totalOrderValue / ordersCount) : 0;
+
+    const ordersByUser = new Map<string, number>();
+    for (const ord of orders) {
+      if (ord.userId) {
+        ordersByUser.set(ord.userId, (ordersByUser.get(ord.userId) || 0) + 1);
+      }
+    }
+    let newCustomers = 0;
+    let repeatCustomers = 0;
+    for (const count of ordersByUser.values()) {
+      if (count > 1) repeatCustomers++;
+      else newCustomers++;
+    }
+    if (ordersCount === 0 && customerCount > 0) {
+      newCustomers = customerCount;
+    }
+
+    const cancelledCount = orders.filter(o => o.status === 'CANCELLED').length;
+    const cancellationRate = ordersCount > 0 ? Number(((cancelledCount / ordersCount) * 100).toFixed(1)) : 0;
+    const returnRate = ordersCount > 0 ? Number(((returnCount / ordersCount) * 100).toFixed(1)) : 0;
+    const checkoutStarts = Math.max(checkoutSessionsCount, ordersCount);
+    const conversionRate = checkoutStarts > 0 ? Number(((paidOrders.length / checkoutStarts) * 100).toFixed(1)) : 0;
+
+    const methodCounts = { UPI: 0, CARDS: 0, COD: 0 };
+    for (const ord of orders) {
+      if (ord.paymentMethod === 'UPI') methodCounts.UPI++;
+      else if (ord.paymentMethod === 'CASH_ON_DELIVERY') methodCounts.COD++;
+      else methodCounts.CARDS++;
+    }
+    const pct = (n: number) => (ordersCount > 0 ? Math.round((n / ordersCount) * 100) : 0);
+
+    const productCategoryMap = new Map<string, string>();
+    for (const p of dbProducts) {
+      productCategoryMap.set(p.id, p.categoryId);
+    }
+    const categoryTotals = new Map<string, number>();
+    for (const c of dbCategories) {
+      categoryTotals.set(c.id, 0);
+    }
+    for (const ord of paidOrders) {
+      for (const item of ord.items || []) {
+        const catId = productCategoryMap.get(item.productId);
+        if (catId && categoryTotals.has(catId)) {
+          categoryTotals.set(catId, (categoryTotals.get(catId) || 0) + Number(item.price || 0) * Number(item.quantity || 1));
+        }
+      }
+    }
+    const salesByCategory = dbCategories.map((c) => {
+      const amount = categoryTotals.get(c.id) || 0;
+      const percentage = revenue > 0 ? Math.round((amount / revenue) * 100) : 0;
+      return { category: c.name, amount, percentage };
+    });
+
+    const deliveredCount = orders.filter(o => o.status === 'DELIVERED').length;
+    const inTransitCount = orders.filter(o => ['SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(o.status)).length;
+    const returnedCount = orders.filter(o => ['RETURN_REQUESTED', 'RETURNED'].includes(o.status)).length;
+
+    const overview = {
+      revenue: { amount: revenue, change: '0%', isPositive: true },
+      orders: { count: ordersCount, change: '0%', isPositive: true },
+      aov: { amount: aov, change: '0%', isPositive: true },
+      conversionRate: { rate: conversionRate, change: '0%', isPositive: true },
+      newCustomers: { count: newCustomers, change: '0%', isPositive: true },
+      repeatCustomers: { count: repeatCustomers, change: '0%', isPositive: true },
+      cancellations: { rate: cancellationRate, change: '0%', isPositive: cancellationRate === 0 },
+      returns: { rate: returnRate, change: '0%', isPositive: returnRate === 0 }
+    };
+
+    const funnelBase = Math.max(checkoutStarts, 1);
     return {
+      overview,
       kpiCards: {
-        revenue: { amount: revenue, change: '+12.5%', isPositive: true },
-        orders: { count: ordersCount, change: '+8.2%', isPositive: true },
-        aov: { amount: aov, change: '+3%', isPositive: true },
-        conversionRate: { rate: 11.4, change: '-0.4%', isPositive: false },
-        newCustomers: { count: 890, change: '+15%', isPositive: true },
-        repeatCustomers: { count: 530, change: '+5%', isPositive: true },
-        cancellationRate: { rate: 2.8, change: '+0.2%', isPositive: false },
-        returnRate: { rate: 1.2, change: '-1.1%', isPositive: true }
+        revenue: overview.revenue,
+        orders: overview.orders,
+        aov: overview.aov,
+        conversionRate: overview.conversionRate,
+        newCustomers: overview.newCustomers,
+        repeatCustomers: overview.repeatCustomers,
+        cancellationRate: overview.cancellations,
+        returnRate: overview.returns
       },
-      chartData: [
-        { day: 'Day 1', revenue: 22000, orders: 42 },
-        { day: 'Day 5', revenue: 27500, orders: 48 },
-        { day: 'Day 8', revenue: 25000, orders: 45 },
-        { day: 'Day 12', revenue: 38000, orders: 68 },
-        { day: 'Day 15', revenue: 34000, orders: 60 },
-        { day: 'Day 20', revenue: 49000, orders: 85 },
-        { day: 'Day 22', revenue: 45000, orders: 78 },
-        { day: 'Day 26', revenue: 58000, orders: 98 },
-        { day: 'Day 30', revenue: 64000, orders: 110 }
-      ],
+      chartData: [],
       funnel: [
-        { label: 'Visits', count: 12450, percent: 100 },
-        { label: 'Product views', count: 8320, percent: 66.8 },
-        { label: 'Added to cart', count: 3110, percent: 24.9 },
-        { label: 'Reached checkout', count: 1840, percent: 14.7 },
-        { label: 'Paid orders', count: 1420, percent: 11.4 }
+        { label: 'Checkout initiated', count: checkoutStarts, percent: checkoutStarts > 0 ? 100 : 0 },
+        { label: 'Orders placed', count: ordersCount, percent: checkoutStarts > 0 ? Math.round((ordersCount / funnelBase) * 100) : 0 },
+        { label: 'Paid orders', count: paidOrders.length, percent: checkoutStarts > 0 ? Math.round((paidOrders.length / funnelBase) * 100) : 0 }
       ],
       paymentMethods: [
-        { method: 'UPI', percentage: 62 },
-        { method: 'Cards and netbanking', percentage: 24 },
-        { method: 'Cash on delivery', percentage: 14 }
+        { method: 'UPI', count: methodCounts.UPI, percentage: pct(methodCounts.UPI) },
+        { method: 'Cards and netbanking', count: methodCounts.CARDS, percentage: pct(methodCounts.CARDS) },
+        { method: 'Cash on delivery', count: methodCounts.COD, percentage: pct(methodCounts.COD) }
       ],
-      salesByCategory: [
-        { category: 'Tablets', amount: 412000, percentage: 44 },
-        { category: 'Syrups', amount: 245000, percentage: 26 },
-        { category: 'Combos', amount: 185000, percentage: 20 },
-        { category: 'Powders', amount: 98000, percentage: 10 }
-      ],
+      salesByCategory,
       ordersByStatus: [
-        { status: 'Delivered', count: 840, percentage: 65 },
-        { status: 'In transit', count: 320, percentage: 25 },
-        { status: 'Cancelled', count: 42, percentage: 6 },
-        { status: 'Returned', count: 18, percentage: 4 }
+        { status: 'Delivered', count: deliveredCount, percentage: pct(deliveredCount) },
+        { status: 'In transit', count: inTransitCount, percentage: pct(inTransitCount) },
+        { status: 'Cancelled', count: cancelledCount, percentage: pct(cancelledCount) },
+        { status: 'Returned', count: returnedCount, percentage: pct(returnedCount) }
       ],
-      topProducts: store.products.slice(0, 5).map((p, idx) => ({
-        id: p.id,
-        name: p.name,
-        units: 240 - idx * 35,
-        revenue: (240 - idx * 35) * p.price,
-        rating: p.rating
-      })),
-      courierPerformance: [
-        { courier: 'Delhivery', orders: 820, onTimeRate: 94.5, rtoRate: 1.8 },
-        { courier: 'Shiprocket', orders: 600, onTimeRate: 91.2, rtoRate: 2.4 }
-      ],
-      couponPerformance: store.coupons.map(c => ({
+      topProducts: [],
+      courierPerformance: [],
+      couponPerformance: dbCoupons.map(c => ({
         code: c.code,
-        uses: c.usedCount,
-        discountGiven: c.usedCount * (c.type === 'percentage' ? 95 : c.value)
+        uses: c.usedCount || 0,
+        discountGiven: 0
       }))
     };
   }
@@ -427,27 +578,7 @@ export class AdminService {
     const price = Number(body.price);
     const discountPercent = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
 
-    // Process uploaded/base64 images directly and ensure filenames are prefixed with actual productId
-    const primaryImage = await ensurePrefixedWithProductId(body.primaryImage, id, 'primary');
-    const secondaryImage = await ensurePrefixedWithProductId(body.secondaryImage || body.primaryImage, id, 'secondary');
-
-    const galleryImages: string[] = [];
-    const sourceGallery = Array.isArray(body.galleryImages) && body.galleryImages.length > 0
-      ? body.galleryImages
-      : (Array.isArray(body.secondaryImages) ? body.secondaryImages : []);
-
-    for (let i = 0; i < sourceGallery.length; i++) {
-      const savedUrl = await ensurePrefixedWithProductId(sourceGallery[i], id, `gallery-${i + 1}`);
-      if (savedUrl) galleryImages.push(savedUrl);
-    }
-
-    const bottomImages: string[] = [];
-    if (Array.isArray(body.bottomImages)) {
-      for (let i = 0; i < body.bottomImages.length; i++) {
-        const savedUrl = await ensurePrefixedWithProductId(body.bottomImages[i], id, `bottom-${i + 1}`);
-        if (savedUrl) bottomImages.push(savedUrl);
-      }
-    }
+    const resolvedImages = await resolveProductImageAssets(id, body);
 
     const newProduct: Product = {
       id,
@@ -456,7 +587,7 @@ export class AdminService {
       name: body.name,
       shortBenefit: body.shortBenefit || 'Promotes general wellness and therapeutic relief',
       category: body.category,
-      categoryId: body.categoryId || 'cat_tablets',
+      categoryId: body.categoryId || '',
       dosageForm: body.dosageForm || 'Tablets',
       brand: body.brand || 'MedStore Labs',
       manufacturer: body.manufacturer || 'MedStore Health Technologies Pvt. Ltd.',
@@ -471,10 +602,10 @@ export class AdminService {
       isReturnable: body.isReturnable !== undefined ? !!body.isReturnable : true,
       returnDays: Number(body.returnDays) || 7,
       status: body.status || 'Published',
-      primaryImage,
-      secondaryImage: secondaryImage || primaryImage,
-      galleryImages: galleryImages.length > 0 ? galleryImages : [primaryImage],
-      bottomImages,
+      primaryImage: resolvedImages.primaryImage,
+      secondaryImage: resolvedImages.secondaryImage,
+      galleryImages: resolvedImages.galleryImages,
+      bottomImages: resolvedImages.bottomImages || [],
       description: body.description || body.name,
       uses: Array.isArray(body.uses) && body.uses.length > 0 ? body.uses : [body.shortBenefit || 'Supports daily immune and organ wellness'],
       directions: body.directions || '1 tablet twice daily with water after meals',
@@ -523,48 +654,52 @@ export class AdminService {
   }
 
   async updateProduct(id: string, body: any, adminName?: string) {
-    const existingProd = store.products.find(p => p.id === id);
+    const dbProd: any = await prisma.product.findUnique({
+      where: { id },
+      include: { category: true }
+    }).catch(() => null);
+    const storeProd = store.products.find(p => p.id === id);
+    const existingProd: any = dbProd
+      ? {
+          ...dbProd,
+          brand: dbProd.brandName || storeProd?.brand || 'MedStore Labs',
+          category: dbProd.category?.name || storeProd?.category || dbProd.dosageForm
+        }
+      : storeProd;
 
-    // Process images if updated and ensure filenames are prefixed with actual productId
-    if (body.primaryImage) {
-      body.primaryImage = await ensurePrefixedWithProductId(body.primaryImage, id, 'primary');
-    }
-    if (body.secondaryImage) {
-      body.secondaryImage = await ensurePrefixedWithProductId(body.secondaryImage, id, 'secondary');
-    }
-    if (Array.isArray(body.galleryImages)) {
-      const processedGallery: string[] = [];
-      for (let i = 0; i < body.galleryImages.length; i++) {
-        processedGallery.push(await ensurePrefixedWithProductId(body.galleryImages[i], id, `gallery-${i + 1}`));
-      }
-      body.galleryImages = processedGallery;
-    }
-
-    if (Array.isArray(body.bottomImages)) {
-      const processedBottom: string[] = [];
-      for (let i = 0; i < body.bottomImages.length; i++) {
-        processedBottom.push(await ensurePrefixedWithProductId(body.bottomImages[i], id, `bottom-${i + 1}`));
-      }
-      body.bottomImages = processedBottom;
-    } else if (Array.isArray(body.secondaryImages)) {
-      const processedGallery: string[] = [];
-      for (let i = 0; i < body.secondaryImages.length; i++) {
-        processedGallery.push(await ensurePrefixedWithProductId(body.secondaryImages[i], id, `gallery-${i + 1}`));
-      }
-      body.galleryImages = processedGallery;
+    if (!existingProd) {
+      throw new Error('Product not found');
     }
 
-    if (Array.isArray(body.bottomImages)) {
-      const processedBottom: string[] = [];
-      for (let i = 0; i < body.bottomImages.length; i++) {
-        processedBottom.push(await ensurePrefixedWithProductId(body.bottomImages[i], id, `bottom-${i + 1}`));
+    const hasImageUpdates =
+      body.primaryImage !== undefined ||
+      body.secondaryImage !== undefined ||
+      Array.isArray(body.galleryImages) ||
+      Array.isArray(body.secondaryImages) ||
+      Array.isArray(body.bottomImages);
+
+    if (hasImageUpdates) {
+      const resolvedImages = await resolveProductImageAssets(id, body, existingProd);
+      body.primaryImage = resolvedImages.primaryImage;
+      body.secondaryImage = resolvedImages.secondaryImage;
+      body.galleryImages = resolvedImages.galleryImages;
+      if (resolvedImages.bottomImages !== undefined) {
+        body.bottomImages = resolvedImages.bottomImages;
       }
-      body.bottomImages = processedBottom;
     }
+
+    const mergedMrp = Number(body.mrp !== undefined ? body.mrp : existingProd.mrp) || Number(body.price !== undefined ? body.price : existingProd.price);
+    const mergedPrice = Number(body.price !== undefined ? body.price : existingProd.price);
+    const discountPercent = mergedMrp > mergedPrice
+      ? Math.round(((mergedMrp - mergedPrice) / mergedMrp) * 100)
+      : 0;
 
     const updatedProduct: Product = {
-      ...(existingProd || {}),
+      ...existingProd,
       ...body,
+      mrp: mergedMrp,
+      price: mergedPrice,
+      discountPercent,
       id,
       updatedAt: new Date().toISOString()
     };
@@ -585,14 +720,17 @@ export class AdminService {
     }
 
     // 3. Sync store
-    if (existingProd) {
-      Object.assign(existingProd, updatedProduct);
+    if (storeProd) {
+      Object.assign(storeProd, updatedProduct);
     } else {
       store.products.unshift(updatedProduct);
     }
 
-    // Invalidate product cache
-    await cache.delByPrefix('catalog:product').catch(() => { });
+    // Invalidate product and category caches so status/count changes reflect immediately
+    await Promise.all([
+      cache.delByPrefix('catalog:product').catch(() => {}),
+      cache.del(RedisKeys.categories()).catch(() => {})
+    ]);
     shiprocketCatalogService.triggerProductSyncAsync(updatedProduct);
 
     store.auditLogs.unshift({
@@ -601,7 +739,7 @@ export class AdminService {
       action: 'PRODUCT_UPDATED',
       entity: 'Product',
       entityId: id,
-      details: `Updated product ${updatedProduct.name}`,
+      details: `Updated product ${updatedProduct.name} (status: ${updatedProduct.status})`,
       before: existingProd,
       after: updatedProduct,
       ip: '127.0.0.1',
@@ -612,21 +750,50 @@ export class AdminService {
   }
 
   async deleteProduct(id: string, adminName?: string) {
-    try {
-      await prisma.product.update({
-        where: { id },
-        data: { status: 'Hidden' }
-      }).catch(() => { });
-    } catch (e) { }
+    const dbProd: any = await prisma.product.findUnique({
+      where: { id },
+      include: { category: true, variants: true, combos: true, images: true }
+    }).catch(() => null);
+    const storeProd = store.products.find(p => p.id === id);
 
-    const product = store.products.find(p => p.id === id);
-    if (product) {
-      product.status = 'Hidden';
+    if (!dbProd && !storeProd) {
+      throw new Error('Product not found');
     }
 
-    // Invalidate product cache
-    await cache.delByPrefix('catalog:product').catch(() => { });
-    shiprocketCatalogService.triggerProductSyncAsync(product || id);
+    const deletedSnapshot = dbProd || storeProd;
+    const candidateImageUrls = Array.from(
+      new Set<string>(
+        [
+          deletedSnapshot?.primaryImage,
+          deletedSnapshot?.secondaryImage,
+          ...(Array.isArray(deletedSnapshot?.galleryImages) ? deletedSnapshot.galleryImages : []),
+          ...(Array.isArray(deletedSnapshot?.bottomImages) ? deletedSnapshot.bottomImages : []),
+          ...(Array.isArray(deletedSnapshot?.images) ? deletedSnapshot.images.map((img: any) => img?.url) : []),
+          ...(Array.isArray(deletedSnapshot?.combos) ? deletedSnapshot.combos.map((c: any) => c?.image) : [])
+        ].filter((u): u is string => typeof u === 'string' && u.startsWith('/uploads/'))
+      )
+    );
+
+    if (dbProd) {
+      await prisma.wishlist.deleteMany({ where: { productId: id } }).catch(() => {});
+      await prisma.product.delete({ where: { id } });
+    }
+
+    await Promise.all(
+      candidateImageUrls.map((imgUrl) => storageService.deleteFile(imgUrl).catch(() => false))
+    );
+
+    store.products = store.products.filter(p => p.id !== id);
+
+    // Invalidate product and category caches
+    await Promise.all([
+      cache.delByPrefix('catalog:product').catch(() => {}),
+      cache.del(RedisKeys.categories()).catch(() => {})
+    ]);
+
+    if (deletedSnapshot) {
+      shiprocketCatalogService.triggerProductSyncAsync({ ...deletedSnapshot, status: 'Hidden' });
+    }
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -634,10 +801,12 @@ export class AdminService {
       action: 'PRODUCT_DELETED',
       entity: 'Product',
       entityId: id,
-      details: `Soft-deleted/hidden product ${product?.name || id}`,
+      details: `Permanently deleted product ${deletedSnapshot?.name || id}`,
       ip: '127.0.0.1',
       timestamp: new Date().toISOString()
     });
+
+    return { deleted: true, id };
   }
 
   async updateRating(id: string, body: any, adminName?: string) {

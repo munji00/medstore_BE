@@ -1,34 +1,40 @@
-import { store } from '../../db/store.js';
+import { prisma } from '../../infrastructure/database/prisma.js';
 import { AnalyticsOverview } from './analytics.types.js';
 
 export class AnalyticsService {
   async getOverview(): Promise<AnalyticsOverview> {
-    const orders = store.orders;
+    let orders: any[] = [];
+    let activeUsers = 0;
+    let categories: any[] = [];
+
+    try {
+      [orders, activeUsers, categories] = await Promise.all([
+        prisma.order.findMany({ select: { total: true, exactTotal: true, status: true } }),
+        prisma.user.count({ where: { role: 'CUSTOMER' } }),
+        prisma.category.findMany({ include: { _count: { select: { products: true } } } })
+      ]);
+    } catch {
+      orders = [];
+    }
+
     const totalOrders = orders.length;
-    const totalRevenue = orders.reduce((sum, o) => sum + o.total, 0);
+    const totalRevenue = orders.reduce((sum, o) => sum + Number(o.exactTotal ?? o.total ?? 0), 0);
     const avgOrderValue = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
-    const activeUsers = store.users.length;
+    const totalProducts = categories.reduce((sum, c) => sum + (c._count?.products || 0), 0);
 
-    const revenueByDay = [
-      { date: '16 Nov', amount: 3420, orders: 4 },
-      { date: '17 Nov', amount: 5120, orders: 6 },
-      { date: '18 Nov', amount: 8900, orders: 11 },
-      { date: '19 Nov', amount: 6200, orders: 7 },
-      { date: '20 Nov', amount: 9800, orders: 13 },
-      { date: '21 Nov', amount: 14200, orders: 18 },
-      { date: '22 Nov', amount: totalRevenue, orders: totalOrders }
-    ];
-
-    const categoryBreakdown = store.categories.map(c => ({
-      category: c.name,
-      count: c.count,
-      percentage: Math.round((c.count / 263) * 100)
-    }));
+    const categoryBreakdown = categories.map(c => {
+      const count = c._count?.products || 0;
+      return {
+        category: c.name,
+        count,
+        percentage: totalProducts > 0 ? Math.round((count / totalProducts) * 100) : 0
+      };
+    });
 
     const statusCounts: Record<string, number> = {};
-    orders.forEach(o => {
+    for (const o of orders) {
       statusCounts[o.status] = (statusCounts[o.status] || 0) + 1;
-    });
+    }
 
     const statusBreakdown = Object.entries(statusCounts).map(([status, count]) => ({
       status,
@@ -40,7 +46,7 @@ export class AnalyticsService {
       totalOrders,
       avgOrderValue,
       activeUsers,
-      revenueByDay,
+      revenueByDay: [],
       categoryBreakdown,
       statusBreakdown
     };
