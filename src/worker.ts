@@ -22,7 +22,10 @@ const emailWorker = new Worker(
     connection: {
       host: redisConfig.host,
       port: redisConfig.port,
-      password: redisConfig.password || undefined
+      username: redisConfig.username,
+      password: redisConfig.password || undefined,
+      db: redisConfig.db,
+      ...(redisConfig.tls ? { tls: redisConfig.tls } : {})
     }
   }
 );
@@ -52,7 +55,10 @@ const notificationWorker = new Worker(
     connection: {
       host: redisConfig.host,
       port: redisConfig.port,
-      password: redisConfig.password || undefined
+      username: redisConfig.username,
+      password: redisConfig.password || undefined,
+      db: redisConfig.db,
+      ...(redisConfig.tls ? { tls: redisConfig.tls } : {})
     }
   }
 );
@@ -68,7 +74,10 @@ const orderWorker = new Worker(
     connection: {
       host: redisConfig.host,
       port: redisConfig.port,
-      password: redisConfig.password || undefined
+      username: redisConfig.username,
+      password: redisConfig.password || undefined,
+      db: redisConfig.db,
+      ...(redisConfig.tls ? { tls: redisConfig.tls } : {})
     }
   }
 );

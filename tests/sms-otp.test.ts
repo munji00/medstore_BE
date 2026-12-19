@@ -116,7 +116,8 @@ async function runAllTests() {
       orderNumber: 'ORD-TEST-001',
       orderAmount: 999,
       customerName: 'Test Customer',
-      customerMobile: testMobile
+      customerMobile: testMobile,
+      paymentStatus: 'Pending'
     };
 
     // First send

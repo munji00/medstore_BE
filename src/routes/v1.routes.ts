@@ -26,6 +26,7 @@ import searchRoutes from '../modules/search/search.routes.js';
 import { comboRoutes } from '../modules/combos/combo.routes.js';
 import adminRoutes from '../modules/admin/admin.routes.js';
 import analyticsRoutes from '../modules/analytics/analytics.routes.js';
+import shiprocketRoutes from '../modules/shiprocket/shiprocket.routes.js';
 
 const router = Router();
 
@@ -55,6 +56,7 @@ router.use('/search', searchRoutes);
 router.use('/combos', comboRoutes);
 router.use('/admin', adminRoutes);
 router.use('/analytics', analyticsRoutes);
+router.use('/shiprocket', shiprocketRoutes);
 
 // Public Marketing Banners & Notices
 router.get('/banners', async (_req, res) => {

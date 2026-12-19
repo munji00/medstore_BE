@@ -7,10 +7,13 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "worker": "tsx watch src/worker.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "prisma generate && tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
+    "start:prod": "npx prisma migrate deploy && node dist/server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:migrate:status": "prisma migrate status",
     "prisma:seed": "tsx prisma/seed.ts",
     "test": "tsx tests/setup.ts"
   },
@@ -19,6 +22,7 @@
   "license": "ISC",
   "dependencies": {
     "@prisma/client": "6.4.0",
+    "@types/swagger-ui-express": "^4.1.8",
     "bullmq": "^6.7.8",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
@@ -26,6 +30,7 @@
     "express": "^5.3.0",
     "ioredis": "^6.0.0",
     "jsonwebtoken": "^9.0.3",
+    "swagger-ui-express": "^5.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

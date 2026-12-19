@@ -3,10 +3,14 @@ import path from 'path';
 import { prisma } from '../../infrastructure/database/prisma.js';
 import { storageService } from '../../infrastructure/storage/index.js';
 import { cache } from '../../infrastructure/redis/cache.js';
+import { RedisKeys } from '../../infrastructure/redis/keys.js';
 import { store } from '../../db/store.js';
 import { Product, Coupon, AuditLog, OrderStatus } from '../../db/types.js';
 import { AdminSettingsDto } from './admin.types.js';
 import { processImagePayload } from '../../common/utils/image-processor.js';
+import { shiprocketCatalogService } from '../shiprocket/shiprocket-catalog.service.js';
+import { shiprocketClient } from '../shiprocket/shiprocket.client.js';
+import { shiprocketRefundService } from '../shiprocket/shiprocket-refund.service.js';
 
 // Helper to ensure image file is prefixed with the actual productId and placed in the /uploads/products/ folder
 async function ensurePrefixedWithProductId(
@@ -116,8 +120,8 @@ async function persistProductToPostgres(prod: Product) {
         mrp: Math.round(Number(prod.mrp) || Number(prod.price) || 100),
         price: Math.round(Number(prod.price) || 100),
         discountPercent: Number(prod.discountPercent) || 0,
-        rating: Number(prod.rating) || 5.0,
-        reviewCount: Number(prod.reviewCount) || 1,
+        rating: prod.rating !== undefined && prod.rating !== null ? Number(prod.rating) : 0,
+        reviewCount: prod.reviewCount !== undefined && prod.reviewCount !== null ? Number(prod.reviewCount) : 0,
         stock: Number(prod.stock) || 50,
         isRxRequired: !!prod.isRxRequired,
         isReturnable: prod.isReturnable !== undefined ? !!prod.isReturnable : true,
@@ -460,8 +464,8 @@ export class AdminService {
       mrp,
       price,
       discountPercent,
-      rating: 5.0,
-      reviewCount: 1,
+      rating: 0,
+      reviewCount: 0,
       stock: Number(body.stock) || 50,
       isRxRequired: !!body.isRxRequired,
       isReturnable: body.isReturnable !== undefined ? !!body.isReturnable : true,
@@ -501,6 +505,7 @@ export class AdminService {
 
     // Invalidate product cache
     await cache.delByPrefix('catalog:product').catch(() => { });
+    shiprocketCatalogService.triggerProductSyncAsync(newProduct);
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -588,6 +593,7 @@ export class AdminService {
 
     // Invalidate product cache
     await cache.delByPrefix('catalog:product').catch(() => { });
+    shiprocketCatalogService.triggerProductSyncAsync(updatedProduct);
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -620,6 +626,7 @@ export class AdminService {
 
     // Invalidate product cache
     await cache.delByPrefix('catalog:product').catch(() => { });
+    shiprocketCatalogService.triggerProductSyncAsync(product || id);
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -636,7 +643,16 @@ export class AdminService {
   async updateRating(id: string, body: any, adminName?: string) {
     const { newRating, reviewMessage, dummyUserName, labelShown = 'MedStore team review', internalReason } = body;
 
-    const product = store.products.find(p => p.id === id);
+    let dbProduct: any = null;
+    try {
+      dbProduct = await prisma.product.findFirst({
+        where: { OR: [{ id }, { slug: id }] }
+      });
+    } catch {}
+
+    const storeProduct = store.products.find(p => p.id === id || p.slug === id);
+    const product: any = dbProduct || storeProduct;
+
     if (!product) {
       throw new Error('Product not found.');
     }
@@ -645,35 +661,54 @@ export class AdminService {
       throw new Error('Internal reason is required for rating audit log.');
     }
 
-    const beforeRating = product.rating;
-    const beforeCount = product.reviewCount;
-    const targetRating = Number(newRating) || 5;
+    const beforeRating = Number(product.rating ?? 0);
+    const beforeCount = Number(product.reviewCount ?? 0);
+    const targetRating = Math.min(5, Math.max(1, Number(newRating) || 5));
 
-    if (reviewMessage) {
+    if (reviewMessage && reviewMessage.trim()) {
+      const createdAt = new Date();
+      try {
+        await prisma.review.create({
+          data: {
+            productId: product.id,
+            userName: dummyUserName || 'Verified Customer',
+            rating: Math.round(targetRating),
+            text: reviewMessage.trim(),
+            isVerified: true,
+            isDummy: true,
+            label: labelShown
+          }
+        });
+      } catch {}
+
       store.reviews.unshift({
         id: `rev_${Date.now()}`,
         productId: product.id,
         userName: dummyUserName || 'Verified Customer',
         rating: targetRating,
-        text: reviewMessage,
+        text: reviewMessage.trim(),
         isVerified: true,
         isDummy: true,
         label: labelShown,
-        createdAt: new Date().toISOString()
+        createdAt: createdAt.toISOString()
       });
     }
 
-    product.reviewCount = beforeCount + 1;
-    const calculated = Number(((beforeRating * beforeCount + targetRating) / (beforeCount + 1)).toFixed(1));
-    product.rating = calculated;
-    product.ratingOverride = targetRating;
+    const updatedCount = beforeCount + 1;
+    const calculated = Number(((beforeRating * beforeCount + targetRating) / updatedCount).toFixed(1));
+
+    if (storeProduct) {
+      storeProduct.reviewCount = updatedCount;
+      storeProduct.rating = calculated;
+      storeProduct.ratingOverride = targetRating;
+    }
 
     // Update in Prisma
     await prisma.product.update({
       where: { id: product.id },
       data: {
-        rating: product.rating,
-        reviewCount: product.reviewCount,
+        rating: calculated,
+        reviewCount: updatedCount,
         ratingOverride: targetRating
       }
     }).catch(() => { });
@@ -684,18 +719,22 @@ export class AdminService {
       action: 'RATING_OVERRIDE',
       entity: 'Product',
       entityId: product.id,
-      details: `Rating changed from ${beforeRating} to ${product.rating} (${product.reviewCount} reviews) · reason: ${internalReason}`,
+      details: `Rating changed from ${beforeRating} to ${calculated} (${updatedCount} reviews) · reason: ${internalReason}`,
       before: { rating: beforeRating, reviews: beforeCount },
-      after: { rating: product.rating, reviews: product.reviewCount, targetRating },
+      after: { rating: calculated, reviews: updatedCount, targetRating },
       ip: '127.0.0.1',
       timestamp: new Date().toISOString()
     });
 
+    await cache.del(RedisKeys.product(product.id)).catch(() => { });
+    if (product.slug) {
+      await cache.del(RedisKeys.product(product.slug)).catch(() => { });
+    }
     await cache.delByPrefix('catalog:product').catch(() => { });
 
     return {
-      rating: product.rating,
-      reviewCount: product.reviewCount
+      rating: calculated,
+      reviewCount: updatedCount
     };
   }
 
@@ -764,13 +803,24 @@ export class AdminService {
     };
 
     if (refundSource && order.paymentStatus === 'Paid') {
+      if ((order as any).checkoutSource === 'SHIPROCKET' && shiprocketClient.isConfigured()) {
+        await shiprocketRefundService.initiateRefund({
+          orderIdOrNumber: order.id,
+          amount: Number((order as any).exactTotal ?? order.total),
+          reason,
+          adminName
+        }).catch(() => {});
+      }
       order.paymentStatus = 'Refunded';
     }
 
     if (restock) {
       for (const item of order.items) {
         const prod = store.products.find(p => p.id === item.productId);
-        if (prod) prod.stock += item.quantity;
+        if (prod) {
+          prod.stock += item.quantity;
+          shiprocketCatalogService.triggerProductSyncAsync(prod);
+        }
       }
     }
 

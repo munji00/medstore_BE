@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { AdminController } from './admin.controller.js';
 import { CategoryController } from '../categories/category.controller.js';
 import { ComboController } from '../combos/combo.controller.js';
+import { shiprocketController } from '../shiprocket/shiprocket.controller.js';
 
 const router = Router();
 const controller = new AdminController();
@@ -69,6 +70,14 @@ router.get('/combos/:id', comboController.getById);
 router.post('/combos', comboController.create);
 router.put('/combos/:id', comboController.update);
 router.delete('/combos/:id', comboController.delete);
+
+// Shiprocket Checkout Admin Sync, Order Verification & Refunds
+router.post('/shiprocket/sync-product/:id', shiprocketController.adminSyncProduct);
+router.post('/shiprocket/sync-collection/:id', shiprocketController.adminSyncCollection);
+router.get('/shiprocket/orders/:orderId', shiprocketController.adminGetRemoteOrderDetails);
+router.post('/shiprocket/orders/reconcile', shiprocketController.adminReconcileOrders);
+router.post('/shiprocket/refunds/initiate', shiprocketController.adminInitiateRefund);
+router.get('/shiprocket/refunds/reports', shiprocketController.adminRefundReports);
 
 // Generic upload fallback
 router.post('/upload', controller.upload);

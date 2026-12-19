@@ -6,6 +6,7 @@ import { cache } from '../../infrastructure/redis/cache.js';
 import { RedisKeys } from '../../infrastructure/redis/keys.js';
 import { store } from '../../db/store.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
+import { shiprocketCatalogService } from '../shiprocket/shiprocket-catalog.service.js';
 
 export class ComboService {
   private repo = new ComboRepository();
@@ -44,6 +45,7 @@ export class ComboService {
     // Invalidate product cache
     await cache.del(RedisKeys.product(product.id));
     await cache.del(RedisKeys.product(product.slug));
+    shiprocketCatalogService.triggerProductSyncAsync(product.id);
 
     // Audit log
     store.auditLogs.unshift({
@@ -72,6 +74,7 @@ export class ComboService {
     if (updated.product) {
       await cache.del(RedisKeys.product(updated.product.id));
       await cache.del(RedisKeys.product(updated.product.slug));
+      shiprocketCatalogService.triggerProductSyncAsync(updated.product.id);
     }
 
     // Audit log
@@ -101,6 +104,7 @@ export class ComboService {
     if (existing.product) {
       await cache.del(RedisKeys.product(existing.product.id));
       await cache.del(RedisKeys.product(existing.product.slug));
+      shiprocketCatalogService.triggerProductSyncAsync(existing.product.id);
     }
 
     // Audit log

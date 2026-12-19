@@ -29,6 +29,7 @@ export interface Category {
   count: number;
   sortOrder?: number;
   isActive?: boolean;
+  shiprocketCollectionId?: bigint | number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -65,6 +66,7 @@ export interface ProductCombo {
   badge?: string | null;
   sortOrder?: number;
   isActive?: boolean;
+  shiprocketVariantId?: bigint | number;
   product?: any;
   createdAt?: string;
   updatedAt?: string;
@@ -114,6 +116,8 @@ export interface Product {
     slug: string;
   }[];
   combos?: ProductCombo[];
+  shiprocketProductId?: bigint | number;
+  shiprocketDefaultVariantId?: bigint | number;
   createdAt: string;
   updatedAt: string;
 }
@@ -207,6 +211,14 @@ export interface Order {
   placedAt: string;
   expectedDeliveryDate: string;
   timeline: TimelineEvent[];
+  checkoutSource?: 'NATIVE' | 'SHIPROCKET' | string;
+  shiprocketOrderId?: string;
+  fastrrOrderId?: string;
+  platformOrderId?: string;
+  shiprocketStatus?: string;
+  shippingPlan?: string;
+  rtoPrediction?: string;
+  exactTotal?: number;
   cancellationReason?: string;
   cancelledAt?: string;
   cancellationDetails?: {

@@ -8,8 +8,10 @@ try {
   redisClient = new Redis({
     host: redisConfig.host,
     port: redisConfig.port,
+    username: redisConfig.username,
     password: redisConfig.password || undefined,
     db: redisConfig.db,
+    tls: redisConfig.tls,
     lazyConnect: true,
     maxRetriesPerRequest: 1,
     retryStrategy: () => null // don't hang if redis server not listening

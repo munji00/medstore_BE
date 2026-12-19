@@ -10,6 +10,9 @@ export const RedisKeys = {
   otpRateLimitMobile: (mobile: string) => `auth:otp:rl:mobile:${mobile}`,
   otpRateLimitIp: (ip: string) => `auth:otp:rl:ip:${ip}`,
   orderSmsDedup: (orderNumber: string, event: string) => `notif:sms:dedup:${orderNumber}:${event}`,
+  shiprocketWebhookDedup: (deliveryKey: string) => `shiprocket:wh:dedup:${deliveryKey}`,
+  shiprocketOrderLock: (orderId: string) => `shiprocket:order:lock:${orderId}`,
+  shiprocketSession: (orderId: string) => `shiprocket:session:${orderId}`,
   pincodeDelivery: (pincode: string) => `shipping:pincode:${pincode}`,
   orderTracking: (orderNumber: string) => `order:track:${orderNumber}`
 };

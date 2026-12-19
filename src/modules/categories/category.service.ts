@@ -2,6 +2,7 @@ import { CategoryRepository } from './category.repository.js';
 import { cache } from '../../infrastructure/redis/cache.js';
 import { RedisKeys } from '../../infrastructure/redis/keys.js';
 import { store } from '../../db/store.js';
+import { shiprocketCatalogService } from '../shiprocket/shiprocket-catalog.service.js';
 
 export class CategoryService {
   private repo = new CategoryRepository();
@@ -27,6 +28,7 @@ export class CategoryService {
   async createCategory(data: any, adminName?: string) {
     const created = await this.repo.create(data);
     await this.invalidateCategoryCache();
+    shiprocketCatalogService.triggerCollectionSyncAsync(created);
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -46,6 +48,7 @@ export class CategoryService {
   async updateCategory(id: string, data: any, adminName?: string) {
     const updated = await this.repo.update(id, data);
     await this.invalidateCategoryCache();
+    shiprocketCatalogService.triggerCollectionSyncAsync(updated);
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -65,6 +68,7 @@ export class CategoryService {
   async deleteCategory(id: string, reassignTo?: string, adminName?: string) {
     const result = await this.repo.delete(id, reassignTo);
     await this.invalidateCategoryCache();
+    shiprocketCatalogService.triggerCollectionSyncAsync(id);
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,

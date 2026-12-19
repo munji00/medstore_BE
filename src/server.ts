@@ -15,6 +15,7 @@ async function bootstrap() {
     logger.info(`🚀 MedStore Backend Server listening on port ${env.PORT}`);
     logger.info(`👉 Health check: http://localhost:${env.PORT}/api/health`);
     logger.info(`👉 API Base: http://localhost:${env.PORT}/api/v1`);
+    logger.info(`👉 Swagger UI: http://localhost:${env.PORT}/api-docs`);
   });
 
   const gracefulShutdown = async (signal: string) => {

@@ -1,5 +1,6 @@
 import { redis, isRedisConnected } from './redis.js';
 import { redisConfig } from '../../config/redis.config.js';
+import { safeJsonStringify } from '../../common/utils/json.js';
 
 // In-memory memory fallback cache if Redis instance isn't listening
 const memoryCache = new Map<string, { value: string; expiresAt: number }>();
@@ -25,7 +26,7 @@ export const cache = {
   },
 
   async set(key: string, value: any, ttlSeconds: number = redisConfig.defaultTtl): Promise<void> {
-    const serialized = JSON.stringify(value);
+    const serialized = safeJsonStringify(value);
     if (isRedisConnected() && redis) {
       try {
         await redis.set(key, serialized, 'EX', ttlSeconds);
