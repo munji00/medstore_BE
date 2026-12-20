@@ -4,6 +4,7 @@ import { AppError } from '../../common/errors/app.error.js';
 import { ErrorCodes } from '../../common/errors/error.codes.js';
 import { CartSummary, CartResponseItem } from './cart.types.js';
 import { prisma } from '../../infrastructure/database/prisma.js';
+import { resolvePublicMediaUrl } from '../../infrastructure/storage/media-url.js';
 
 export class CartService {
   private repo = new CartRepository();
@@ -25,7 +26,7 @@ export class CartService {
       if (prod) {
         let price = prod.price;
         let mrp = prod.mrp;
-        let image = prod.primaryImage;
+        let image = resolvePublicMediaUrl(prod.primaryImage);
         let comboName: string | undefined = undefined;
         let comboQuantity: number | undefined = undefined;
 
@@ -35,7 +36,7 @@ export class CartService {
           if (combo) {
             price = combo.price;
             mrp = combo.mrp || (prod.mrp * combo.quantity);
-            image = combo.image || prod.primaryImage;
+            image = combo.image ? resolvePublicMediaUrl(combo.image) : resolvePublicMediaUrl(prod.primaryImage);
             comboName = combo.name;
             comboQuantity = combo.quantity;
           }

@@ -1,7 +1,13 @@
 export const RedisKeys = {
   product: (idOrSlug: string) => `catalog:product:${idOrSlug}`,
   productList: (params: string) => `catalog:products:list:${params}`,
+  adminProductList: (params: string) => `admin:products:list:${params}`,
   categories: () => 'catalog:categories:all',
+  categoriesAdmin: () => 'catalog:categories:admin',
+  brands: () => 'catalog:brands:all',
+  combos: (params: string) => `catalog:combos:${params}`,
+  bannersPublic: () => 'marketing:banners',
+  bannersAdmin: () => 'marketing:banners:admin',
   cart: (cartId: string) => `cart:${cartId}`,
   otp: (mobile: string) => `auth:otp:${mobile}`,
   otpHash: (mobile: string) => `auth:otp:hash:${mobile}`,

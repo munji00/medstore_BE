@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../infrastructure/database/prisma.js';
 import { cache } from '../infrastructure/redis/cache.js';
+import { resolvePublicMediaUrl, resolveResponsiveSrcSet } from '../infrastructure/storage/media-url.js';
 import authRoutes from '../modules/auth/auth.routes.js';
 import userRoutes from '../modules/users/user.routes.js';
 import productRoutes from '../modules/products/product.routes.js';
@@ -62,14 +63,30 @@ router.use('/shiprocket', shiprocketRoutes);
 router.get('/banners', async (_req, res) => {
   try {
     const cached = await cache.get<any[]>('marketing:banners');
-    if (cached) return res.json({ success: true, data: cached });
+    if (cached) {
+      const rehydrated = cached.map((b: any) => ({
+        ...b,
+        imageUrl: resolvePublicMediaUrl(b.imageKey || b.imageUrl)
+      }));
+      return res.json({ success: true, data: rehydrated });
+    }
 
     const banners = await prisma.banner.findMany({
       where: { isActive: true },
+      include: { mediaAssets: { where: { status: 'VERIFIED', deletedAt: null } } },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }]
     });
-    await cache.set('marketing:banners', banners, 300);
-    return res.json({ success: true, data: banners });
+    const mapped = banners.map((b: any) => {
+      const srcSet = resolveResponsiveSrcSet(b.mediaAssets || []);
+      return {
+        ...b,
+        imageKey: b.imageUrl,
+        imageUrl: resolvePublicMediaUrl(b.imageUrl),
+        ...(srcSet ? { srcSet } : {})
+      };
+    });
+    await cache.set('marketing:banners', mapped, 300);
+    return res.json({ success: true, data: mapped });
   } catch (err: any) {
     return res.status(500).json({ success: false, message: err.message });
   }

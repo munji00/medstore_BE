@@ -16,12 +16,15 @@
     "prisma:migrate:status": "tsx scripts/prisma-db.ts prisma migrate status",
     "prisma:db:push": "tsx scripts/prisma-db.ts prisma db push",
     "prisma:seed": "tsx scripts/prisma-db.ts tsx prisma/seed.ts",
+    "media:migrate:r2": "tsx scripts/prisma-db.ts tsx src/scripts/migrate-local-to-r2.ts",
     "test": "tsx tests/setup.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@aws-sdk/s3-request-presigner": "^3.1194.0",
     "@prisma/client": "6.4.0",
     "@types/swagger-ui-express": "^4.1.8",
     "bullmq": "^6.7.8",
@@ -31,6 +34,7 @@
     "express": "^5.3.0",
     "ioredis": "^6.0.0",
     "jsonwebtoken": "^9.0.3",
+    "sharp": "^0.35.6",
     "swagger-ui-express": "^5.0.1",
     "zod": "^4.6.7"
   },

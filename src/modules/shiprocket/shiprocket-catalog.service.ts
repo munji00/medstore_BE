@@ -4,6 +4,7 @@ import { store } from '../../db/store.js';
 import { ENV } from '../../config/env.js';
 import { logger } from '../../observability/logger.js';
 import { shiprocketClient } from './shiprocket.client.js';
+import { extractR2ObjectKey, resolvePublicMediaUrl } from '../../infrastructure/storage/media-url.js';
 import {
   ShiprocketCatalogCollection,
   ShiprocketCatalogProduct,
@@ -24,6 +25,13 @@ export function deriveNumericCatalogId(namespace: string, entityId: string): num
 export function toAbsoluteAssetUrl(url?: string | null): string {
   if (!url || typeof url !== 'string' || url.startsWith('data:')) {
     return `${ENV.PUBLIC_ASSET_BASE_URL}/dummy-product.jpg`;
+  }
+  const r2Key = extractR2ObjectKey(url);
+  if (r2Key) {
+    const resolved = resolvePublicMediaUrl(r2Key);
+    if (/^https?:\/\//i.test(resolved)) {
+      return resolved;
+    }
   }
   if (/^https?:\/\//i.test(url)) {
     return url;

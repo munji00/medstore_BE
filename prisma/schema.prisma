@@ -114,7 +114,8 @@ model Category {
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
-  products Product[]
+  products    Product[]
+  mediaAssets MediaAsset[]
 
   @@map("categories")
 }
@@ -123,10 +124,12 @@ model Brand {
   id        String   @id @default(uuid())
   name      String
   slug      String   @unique
+  imageUrl  String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  products Product[]
+  products    Product[]
+  mediaAssets MediaAsset[]
 
   @@map("brands")
 }
@@ -171,13 +174,14 @@ model Product {
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
 
-  category Category  @relation(fields: [categoryId], references: [id])
-  brand    Brand?    @relation(fields: [brandId], references: [id])
+  category Category       @relation(fields: [categoryId], references: [id])
+  brand    Brand?         @relation(fields: [brandId], references: [id])
   images   ProductImage[]
   variants ProductVariant[]
   reviews  Review[]
   coupons  ProductCoupon[]
-  combos ProductCombo[] @relation("ProductCombos")
+  combos   ProductCombo[] @relation("ProductCombos")
+  mediaAssets MediaAsset[]
 
   @@index([slug])
   @@index([categoryId])
@@ -201,14 +205,22 @@ model ProductVariant {
 }
 
 model ProductImage {
-  id        String @id @default(uuid())
+  id        String   @id @default(uuid())
   productId String
   url       String
-  kind      String @default("gallery")
-  sortOrder Int    @default(0)
+  objectKey String?
+  kind      String   @default("gallery")
+  altText   String?
+  isPrimary Boolean  @default(false)
+  variants  Json?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
+  @@index([productId])
+  @@index([objectKey])
   @@map("product_images")
 }
 
@@ -250,7 +262,8 @@ model ProductCombo {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  product     Product  @relation("ProductCombos", fields: [productId], references: [id], onDelete: Cascade)
+  product     Product      @relation("ProductCombos", fields: [productId], references: [id], onDelete: Cascade)
+  mediaAssets MediaAsset[]
 
   @@index([productId])
   @@map("product_combos")
@@ -516,6 +529,8 @@ model Banner {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  mediaAssets MediaAsset[]
+
   @@map("banners")
 }
 
@@ -529,4 +544,58 @@ model Notice {
   updatedAt   DateTime @updatedAt
 
   @@map("notices")
+}
+
+enum MediaResourceType {
+  PRODUCT
+  COMBO
+  CATEGORY
+  BANNER
+  BRAND
+}
+
+enum MediaUploadStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  DELETED
+}
+
+model MediaAsset {
+  id           String            @id @default(uuid())
+  groupId      String?
+  resourceType MediaResourceType
+  resourceId   String
+  productId    String?
+  comboId      String?
+  categoryId   String?
+  bannerId     String?
+  brandId      String?
+  objectKey    String            @unique
+  format       String
+  mimeType     String
+  fileSize     Int
+  width        Int?
+  height       Int?
+  variant      String            @default("default")
+  altText      String?
+  sortOrder    Int               @default(0)
+  isPrimary    Boolean           @default(false)
+  status       MediaUploadStatus @default(PENDING)
+  verifiedAt   DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  product  Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  combo    ProductCombo? @relation(fields: [comboId], references: [id], onDelete: SetNull)
+  category Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  banner   Banner?       @relation(fields: [bannerId], references: [id], onDelete: SetNull)
+  brand    Brand?        @relation(fields: [brandId], references: [id], onDelete: SetNull)
+
+  @@unique([resourceType, resourceId, objectKey])
+  @@index([resourceType, resourceId])
+  @@index([groupId])
+  @@index([status, createdAt])
+  @@map("media_assets")
 }

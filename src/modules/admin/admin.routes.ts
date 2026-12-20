@@ -2,12 +2,16 @@ import { Router } from 'express';
 import { AdminController } from './admin.controller.js';
 import { CategoryController } from '../categories/category.controller.js';
 import { ComboController } from '../combos/combo.controller.js';
+import { BrandController } from '../brands/brand.controller.js';
 import { shiprocketController } from '../shiprocket/shiprocket.controller.js';
+import mediaRoutes from '../media/media.routes.js';
+import { requireAdminAuth } from '../../common/middleware/admin-auth.middleware.js';
 
 const router = Router();
 const controller = new AdminController();
 const categoryController = new CategoryController();
 const comboController = new ComboController();
+const brandController = new BrandController();
 
 // Auth
 router.post('/login', controller.login);
@@ -71,6 +75,16 @@ router.post('/combos', comboController.create);
 router.put('/combos/:id', comboController.update);
 router.delete('/combos/:id', comboController.delete);
 
+// Brands
+router.get('/brands', brandController.getAll);
+router.get('/brands/:id', brandController.getById);
+router.post('/brands', requireAdminAuth, brandController.create);
+router.put('/brands/:id', requireAdminAuth, brandController.update);
+router.delete('/brands/:id', requireAdminAuth, brandController.delete);
+
+// Cloudflare R2 Media Upload & Management (Admin Auth + Role Guarded)
+router.use('/media', mediaRoutes);
+
 // Shiprocket Checkout Admin Sync, Order Verification & Refunds
 router.post('/shiprocket/sync-product/:id', shiprocketController.adminSyncProduct);
 router.post('/shiprocket/sync-collection/:id', shiprocketController.adminSyncCollection);
@@ -79,7 +93,7 @@ router.post('/shiprocket/orders/reconcile', shiprocketController.adminReconcileO
 router.post('/shiprocket/refunds/initiate', shiprocketController.adminInitiateRefund);
 router.get('/shiprocket/refunds/reports', shiprocketController.adminRefundReports);
 
-// Generic upload fallback
-router.post('/upload', controller.upload);
+// Generic upload fallback (now backed by R2 + Sharp when configured)
+router.post('/upload', requireAdminAuth, controller.upload);
 
 export default router;

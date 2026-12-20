@@ -8,17 +8,13 @@ export class CategoryService {
   private repo = new CategoryRepository();
 
   async getCategories(includeHidden = false) {
-    if (!includeHidden) {
-      const cacheKey = RedisKeys.categories();
-      const cached = await cache.get(cacheKey);
-      if (cached) return cached;
+    const cacheKey = includeHidden ? RedisKeys.categoriesAdmin() : RedisKeys.categories();
+    const cached = await cache.get(cacheKey);
+    if (cached) return cached;
 
-      const list = await this.repo.findAll(false);
-      await cache.set(cacheKey, list, 3600);
-      return list;
-    }
-
-    return this.repo.findAll(true);
+    const list = await this.repo.findAll(includeHidden);
+    await cache.set(cacheKey, list, 3600);
+    return list;
   }
 
   async getCategoryById(id: string) {
@@ -85,8 +81,12 @@ export class CategoryService {
   }
 
   private async invalidateCategoryCache() {
-    await cache.del(RedisKeys.categories()).catch(() => {});
-    await cache.delByPrefix('catalog:category').catch(() => {});
-    await cache.delByPrefix('catalog:product').catch(() => {});
+    await Promise.all([
+      cache.del(RedisKeys.categories()).catch(() => {}),
+      cache.del(RedisKeys.categoriesAdmin()).catch(() => {}),
+      cache.delByPrefix('catalog:category').catch(() => {}),
+      cache.delByPrefix('catalog:product').catch(() => {}),
+      cache.delByPrefix('admin:products:').catch(() => {})
+    ]);
   }
 }

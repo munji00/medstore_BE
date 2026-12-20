@@ -4,6 +4,7 @@ import { QUEUE_NAMES } from './infrastructure/queue/queue.constants.js';
 import { logger } from './observability/logger.js';
 import { EmailService } from './infrastructure/email/email.service.js';
 import { smsService } from './infrastructure/sms/sms.service.js';
+import { mediaService } from './modules/media/media.service.js';
 
 logger.info('🚀 Starting MedStore Queue Worker Process...');
 
@@ -82,4 +83,31 @@ const orderWorker = new Worker(
   }
 );
 
-logger.info('Workers initialized for email, notification, and order queues.');
+// Cloudflare R2 Orphaned Media Cleanup Worker
+const mediaCleanupWorker = new Worker(
+  QUEUE_NAMES.MEDIA_CLEANUP,
+  async job => {
+    logger.info(`Processing Media Cleanup Job [${job.id}]: ${job.name}`);
+    if (job.name === 'cleanup_orphans') {
+      return mediaService.cleanupOrphanedObjects(job.data?.olderThanMinutes || 60);
+    }
+    const { objectKeys = [], reason = 'worker_retry', assetIds = [] } = job.data || {};
+    return mediaService.safeDeleteObjectKeys(objectKeys, reason, assetIds);
+  },
+  {
+    connection: {
+      host: redisConfig.host,
+      port: redisConfig.port,
+      username: redisConfig.username,
+      password: redisConfig.password || undefined,
+      db: redisConfig.db,
+      ...(redisConfig.tls ? { tls: redisConfig.tls } : {})
+    }
+  }
+);
+
+mediaCleanupWorker.on('failed', (job, err) => {
+  logger.error(`Media Cleanup Job [${job?.id}] failed:`, err);
+});
+
+logger.info('Workers initialized for email, notification, order, and media-cleanup queues.');

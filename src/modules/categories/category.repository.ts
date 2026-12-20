@@ -2,6 +2,13 @@ import { prisma } from '../../infrastructure/database/prisma.js';
 import { store } from '../../db/store.js';
 import { Category } from './category.types.js';
 import { processImagePayload } from '../../common/utils/image-processor.js';
+import {
+  extractR2ObjectKey,
+  resolvePublicMediaUrl,
+  resolveResponsiveSrcSet,
+  toStoredMediaRef
+} from '../../infrastructure/storage/media-url.js';
+import { mediaService } from '../media/media.service.js';
 
 export class CategoryRepository {
   async findAll(includeHidden = false): Promise<Category[]> {
@@ -15,20 +22,42 @@ export class CategoryRepository {
         include: productCountInclude,
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
       });
-      return items.map((c: any) => ({
-        id: c.id,
-        name: c.name,
-        slug: c.slug,
-        description: c.description || null,
-        imageUrl: c.imageUrl || null,
-        parentId: c.parentId || null,
-        sortOrder: c.sortOrder ?? 0,
-        isActive: c.isActive ?? true,
-        count: c._count?.products || 0,
-        productsCount: c._count?.products || 0,
-        createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : undefined,
-        updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : undefined
-      }));
+      const catIdsWithImages = items
+        .filter((c: any) => Boolean(extractR2ObjectKey(c.imageUrl)))
+        .map((c: any) => c.id);
+      const assets = catIdsWithImages.length
+        ? await prisma.mediaAsset
+            .findMany({
+              where: { resourceType: 'CATEGORY', resourceId: { in: catIdsWithImages }, status: 'VERIFIED', deletedAt: null }
+            })
+            .catch(() => [])
+        : [];
+      const assetsByCat = new Map<string, any[]>();
+      for (const a of assets) {
+        const list = assetsByCat.get(a.resourceId) || [];
+        list.push(a);
+        assetsByCat.set(a.resourceId, list);
+      }
+      return items.map((c: any) => {
+        const catAssets = assetsByCat.get(c.id) || [];
+        const srcSet = resolveResponsiveSrcSet(catAssets);
+        return {
+          id: c.id,
+          name: c.name,
+          slug: c.slug,
+          description: c.description || null,
+          imageKey: extractR2ObjectKey(c.imageUrl),
+          imageUrl: c.imageUrl ? resolvePublicMediaUrl(c.imageUrl) : null,
+          ...(srcSet ? { srcSet } : {}),
+          parentId: c.parentId || null,
+          sortOrder: c.sortOrder ?? 0,
+          isActive: c.isActive ?? true,
+          count: c._count?.products || 0,
+          productsCount: c._count?.products || 0,
+          createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : undefined,
+          updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : undefined
+        };
+      });
     } catch (e: any) {
       console.error('Error in CategoryRepository.findAll:', e.message);
       return [];
@@ -62,13 +91,17 @@ export class CategoryRepository {
         name: cat.name,
         slug: cat.slug,
         description: cat.description || null,
-        imageUrl: cat.imageUrl || null,
+        imageKey: extractR2ObjectKey(cat.imageUrl),
+        imageUrl: cat.imageUrl ? resolvePublicMediaUrl(cat.imageUrl) : null,
         parentId: cat.parentId || null,
         sortOrder: cat.sortOrder ?? 0,
         isActive: cat.isActive ?? true,
         count: cat._count?.products || 0,
         productsCount: cat._count?.products || 0,
-        products: cat.products || [],
+        products: (cat.products || []).map((p: any) => ({
+          ...p,
+          primaryImage: resolvePublicMediaUrl(p.primaryImage)
+        })),
         createdAt: cat.createdAt ? new Date(cat.createdAt).toISOString() : undefined,
         updatedAt: cat.updatedAt ? new Date(cat.updatedAt).toISOString() : undefined
       };
@@ -98,12 +131,12 @@ export class CategoryRepository {
       }
     } catch { }
 
-    const id = `cat_${slug.replace(/-/g, '_')}_${Date.now().toString().slice(-4)}`;
+    const id = (data as any).id || `cat_${slug.replace(/-/g, '_')}_${Date.now().toString().slice(-4)}`;
 
     try {
-      let catImage = data.imageUrl || null;
+      let catImage = data.imageUrl ? toStoredMediaRef(data.imageUrl) : null;
       if (catImage && (catImage.startsWith('data:image/') || catImage.includes(';base64,'))) {
-        catImage = await processImagePayload(catImage, `category-${slug}`, 'categories');
+        catImage = await processImagePayload(catImage, `category-${slug}`, 'categories', id);
       }
 
       const created = await prisma.category.create({
@@ -120,12 +153,16 @@ export class CategoryRepository {
         include: { _count: { select: { products: true } } }
       });
 
+      if (catImage) {
+        await mediaService.linkVerifiedAssetsToResource('CATEGORY', created.id, [catImage]).catch(() => {});
+      }
+
       const mapped: Category = {
         id: created.id,
         name: created.name,
         slug: created.slug,
         description: created.description,
-        imageUrl: created.imageUrl,
+        imageUrl: created.imageUrl ? resolvePublicMediaUrl(created.imageUrl) : null,
         parentId: created.parentId,
         sortOrder: created.sortOrder ?? 0,
         isActive: created.isActive ?? true,
@@ -157,9 +194,9 @@ export class CategoryRepository {
     }
     if (data.description !== undefined) updateData.description = data.description;
     if (data.imageUrl !== undefined) {
-      let catImage = data.imageUrl || null;
+      let catImage = data.imageUrl ? toStoredMediaRef(data.imageUrl) : null;
       if (catImage && (catImage.startsWith('data:image/') || catImage.includes(';base64,'))) {
-        catImage = await processImagePayload(catImage, `category-${id}`, 'categories');
+        catImage = await processImagePayload(catImage, `category-${id}`, 'categories', id);
       }
       updateData.imageUrl = catImage;
     }
@@ -173,18 +210,32 @@ export class CategoryRepository {
         throw new Error('Category not found');
       }
 
+      const oldImageKey =
+        updateData.imageUrl !== undefined && existing.imageUrl && existing.imageUrl !== updateData.imageUrl
+          ? existing.imageUrl
+          : null;
+
       const updated = await prisma.category.update({
         where: { id },
         data: updateData,
         include: { _count: { select: { products: true } } }
       });
 
+      if (updated.imageUrl) {
+        await mediaService.linkVerifiedAssetsToResource('CATEGORY', updated.id, [updated.imageUrl]).catch(() => {});
+      }
+      if (oldImageKey) {
+        await mediaService
+          .replaceObjectKeysForResource('CATEGORY', updated.id, [oldImageKey], 'category_image_replaced')
+          .catch(() => {});
+      }
+
       const mapped: Category = {
         id: updated.id,
         name: updated.name,
         slug: updated.slug,
         description: updated.description,
-        imageUrl: updated.imageUrl,
+        imageUrl: updated.imageUrl ? resolvePublicMediaUrl(updated.imageUrl) : null,
         parentId: updated.parentId,
         sortOrder: updated.sortOrder ?? 0,
         isActive: updated.isActive ?? true,
@@ -234,7 +285,27 @@ export class CategoryRepository {
         }
       }
 
+      const existing = await prisma.category.findUnique({
+        where: { id },
+        include: { mediaAssets: { where: { deletedAt: null } } }
+      });
+
+      const keys = existing
+        ? [existing.imageUrl, ...existing.mediaAssets.map((m) => m.objectKey)].filter(
+            (v): v is string => Boolean(v)
+          )
+        : [];
+      const mediaSnapshot = existing
+        ? await mediaService
+            .collectDeletionSnapshot([{ resourceType: 'CATEGORY', resourceId: id }], keys)
+            .catch(() => ({ assetIds: [], objectKeys: keys, localUrls: [] }))
+        : null;
+
       await prisma.category.delete({ where: { id } });
+
+      if (mediaSnapshot) {
+        await mediaService.finalizeDeletionSnapshot(mediaSnapshot, 'category_deleted').catch(() => {});
+      }
 
       // Sync to store
       store.categories = store.categories.filter(c => c.id !== id);

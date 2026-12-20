@@ -12,7 +12,13 @@ export class ComboService {
   private repo = new ComboRepository();
 
   async getCombos(filter: ComboFilter = {}) {
-    return this.repo.findAll(filter);
+    const cacheKey = RedisKeys.combos(JSON.stringify(filter));
+    const cached = await cache.get<any[]>(cacheKey);
+    if (cached) return cached;
+
+    const list = await this.repo.findAll(filter);
+    await cache.set(cacheKey, list, 300);
+    return list;
   }
 
   async getComboById(id: string) {
@@ -42,9 +48,14 @@ export class ComboService {
 
     const created = await this.repo.create(data);
 
-    // Invalidate product cache
-    await cache.del(RedisKeys.product(product.id));
-    await cache.del(RedisKeys.product(product.slug));
+    // Invalidate product & combo caches
+    await Promise.all([
+      cache.del(RedisKeys.product(product.id)),
+      cache.del(RedisKeys.product(product.slug)),
+      cache.delByPrefix('catalog:product'),
+      cache.delByPrefix('catalog:combos:'),
+      cache.delByPrefix('admin:products:')
+    ]);
     shiprocketCatalogService.triggerProductSyncAsync(product.id);
 
     // Audit log
@@ -70,11 +81,18 @@ export class ComboService {
 
     const updated = await this.repo.update(id, data);
 
-    // Invalidate product cache
+    // Invalidate product & combo caches
     if (updated.product) {
-      await cache.del(RedisKeys.product(updated.product.id));
-      await cache.del(RedisKeys.product(updated.product.slug));
+      await Promise.all([
+        cache.del(RedisKeys.product(updated.product.id)),
+        cache.del(RedisKeys.product(updated.product.slug)),
+        cache.delByPrefix('catalog:product'),
+        cache.delByPrefix('catalog:combos:'),
+        cache.delByPrefix('admin:products:')
+      ]);
       shiprocketCatalogService.triggerProductSyncAsync(updated.product.id);
+    } else {
+      await cache.delByPrefix('catalog:combos:');
     }
 
     // Audit log
@@ -100,11 +118,18 @@ export class ComboService {
 
     const deleted = await this.repo.delete(id);
 
-    // Invalidate product cache
+    // Invalidate product & combo caches
     if (existing.product) {
-      await cache.del(RedisKeys.product(existing.product.id));
-      await cache.del(RedisKeys.product(existing.product.slug));
+      await Promise.all([
+        cache.del(RedisKeys.product(existing.product.id)),
+        cache.del(RedisKeys.product(existing.product.slug)),
+        cache.delByPrefix('catalog:product'),
+        cache.delByPrefix('catalog:combos:'),
+        cache.delByPrefix('admin:products:')
+      ]);
       shiprocketCatalogService.triggerProductSyncAsync(existing.product.id);
+    } else {
+      await cache.delByPrefix('catalog:combos:');
     }
 
     // Audit log

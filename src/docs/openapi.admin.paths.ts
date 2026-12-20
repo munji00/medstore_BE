@@ -245,5 +245,82 @@ export const adminOpenApiPaths = {
     get: { tags: ['Admin Catalog'], summary: 'Get combo by ID', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Combo detail' } } },
     put: { tags: ['Admin Catalog'], summary: 'Update combo (auto-syncs parent Shiprocket product)', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ProductCombo' } } } }, responses: { '200': { description: 'Combo updated' } } },
     delete: { tags: ['Admin Catalog'], summary: 'Delete combo (auto-syncs parent Shiprocket product)', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Combo deleted' } } }
+  },
+  '/api/v1/admin/brands': {
+    get: { tags: ['Admin Catalog'], summary: 'List brands', security: [{ BearerAuth: [] }], responses: { '200': { description: 'Brands list' } } },
+    post: { tags: ['Admin Catalog'], summary: 'Create brand with R2 logo', security: [{ BearerAuth: [] }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } }, responses: { '201': { description: 'Brand created' } } }
+  },
+  '/api/v1/admin/brands/{id}': {
+    get: { tags: ['Admin Catalog'], summary: 'Get brand by ID', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Brand detail' } } },
+    put: { tags: ['Admin Catalog'], summary: 'Update brand', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } }, responses: { '200': { description: 'Brand updated' } } },
+    delete: { tags: ['Admin Catalog'], summary: 'Delete brand', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Brand deleted' } } }
+  },
+  '/api/v1/admin/media/presign': {
+    post: {
+      tags: ['Admin Media (R2)'],
+      summary: 'Generate short-lived presigned PUT URLs for browser-to-R2 image upload',
+      security: [{ BearerAuth: [] }],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+      responses: { '200': { description: 'Presigned URLs and required headers' }, '401': { description: 'Unauthorized' }, '403': { description: 'Forbidden' } }
+    }
+  },
+  '/api/v1/admin/media/verify': {
+    post: {
+      tags: ['Admin Media (R2)'],
+      summary: 'Verify uploaded R2 objects via HeadObject and magic-byte/image inspection',
+      security: [{ BearerAuth: [] }],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+      responses: { '200': { description: 'Verified media assets' } }
+    }
+  },
+  '/api/v1/admin/media/register': {
+    post: {
+      tags: ['Admin Media (R2)'],
+      summary: 'Register verified media assets onto product/combo/category/banner/brand',
+      security: [{ BearerAuth: [] }],
+      requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+      responses: { '200': { description: 'Media registered' } }
+    }
+  },
+  '/api/v1/admin/media/resource/{resourceType}/{resourceId}': {
+    get: {
+      tags: ['Admin Media (R2)'],
+      summary: 'List verified media assets and responsive variants for a resource',
+      security: [{ BearerAuth: [] }],
+      parameters: [
+        { name: 'resourceType', in: 'path', required: true, schema: { type: 'string', enum: ['PRODUCT', 'COMBO', 'CATEGORY', 'BANNER', 'BRAND'] } },
+        { name: 'resourceId', in: 'path', required: true, schema: { type: 'string' } }
+      ],
+      responses: { '200': { description: 'Resource media groups and assets' } }
+    }
+  },
+  '/api/v1/admin/media/{resourceType}/{resourceId}/reorder': {
+    put: {
+      tags: ['Admin Media (R2)'],
+      summary: 'Reorder images and set primary image',
+      security: [{ BearerAuth: [] }],
+      parameters: [
+        { name: 'resourceType', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'resourceId', in: 'path', required: true, schema: { type: 'string' } }
+      ],
+      responses: { '200': { description: 'Order updated' } }
+    }
+  },
+  '/api/v1/admin/media/{assetId}': {
+    delete: {
+      tags: ['Admin Media (R2)'],
+      summary: 'Delete media asset safely (checks shared references before removing from R2)',
+      security: [{ BearerAuth: [] }],
+      parameters: [{ name: 'assetId', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: { '200': { description: 'Media deleted' } }
+    }
+  },
+  '/api/v1/admin/media/cleanup-orphans': {
+    post: {
+      tags: ['Admin Media (R2)'],
+      summary: 'Clean up abandoned PENDING and orphaned R2 objects',
+      security: [{ BearerAuth: [] }],
+      responses: { '200': { description: 'Cleanup summary' } }
+    }
   }
 };
