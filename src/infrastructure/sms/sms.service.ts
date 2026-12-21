@@ -3,7 +3,8 @@ import { SmsProviderFactory } from './sms-provider.factory.js';
 import { buildEventMessage } from './templates/sms.templates.js';
 import { cache } from '../redis/cache.js';
 import { logger } from '../../observability/logger.js';
-import { dispatchNotificationJob } from '../queue/queues/notification.queue.js';
+// Notification queue dispatch stopped while notification worker is disabled:
+// import { dispatchNotificationJob } from '../queue/queues/notification.queue.js';
 
 export class SmsService {
   private getProvider(): ISmsProvider {
@@ -39,16 +40,9 @@ export class SmsService {
       await cache.set(dedupKey, result.messageId || 'sent', 86400); // 24 hours
     }
 
-    // 4. Log or dispatch to notification queue for centralized tracking
-    try {
-      await dispatchNotificationJob({
-        channel: 'SMS',
-        recipient: options.to,
-        message: options.message
-      });
-    } catch {
-      // Non-blocking queue tracking
-    }
+    // Notification queue tracking disabled while notification worker is stopped
+    // (avoids accumulating unconsumed Redis jobs or duplicate SMS triggers).
+    // await dispatchNotificationJob({ channel: 'SMS', recipient: options.to, message: options.message });
 
     return result;
   }

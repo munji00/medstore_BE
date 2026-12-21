@@ -22,7 +22,10 @@ export const ENV = {
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'admin@medstore2026',
   ADMIN_EMAIL: process.env.ADMIN_EMAIL || 'admin@medstore.com',
   ADMIN_MOBILE: process.env.ADMIN_MOBILE || '+919999999999',
-  CORS_ORIGIN: (process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:3001,http://localhost:5173').split(','),
+  CORS_ORIGIN: (process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:3001,http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
   DEFAULT_DELIVERY_FEE: parseInt(process.env.DEFAULT_DELIVERY_FEE || '40', 10),
   FREE_DELIVERY_THRESHOLD: parseInt(process.env.FREE_DELIVERY_THRESHOLD || '500', 10),
   COD_FEE: parseInt(process.env.COD_FEE || '49', 10),
