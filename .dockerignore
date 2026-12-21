@@ -1,0 +1,16 @@
+node_modules
+npm-debug.log*
+dist
+logs
+*.log
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+public/uploads
+tests
+*.md
+test_e2e.py
+Dockerfile
+docker-compose*.yml

@@ -24,9 +24,9 @@ export function createQueue(name: string) {
   }
 
   return {
-    async add(jobName: string, data: any) {
+    async add(jobName: string, data: any, opts?: any) {
       if (queueInstance) {
-        return queueInstance.add(jobName, data);
+        return queueInstance.add(jobName, data, opts);
       }
       // Inline execution / log fallback
       console.log(`[Queue: ${name}] Job '${jobName}' dispatched:`, data);

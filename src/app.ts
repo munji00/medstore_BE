@@ -13,6 +13,9 @@ import { resolveUploadsDir } from './infrastructure/storage/local.storage.js';
 
 export const app = express();
 
+// Respect X-Forwarded-* headers when running behind Nginx/Caddy/Cloudflare on VPS
+app.set('trust proxy', 1);
+
 // Ensure Prisma BigInt fields (e.g. Shiprocket numeric IDs) serialize cleanly in all JSON responses
 app.set('json replacer', bigIntJsonReplacer);
 

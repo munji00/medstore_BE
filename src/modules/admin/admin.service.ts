@@ -1,7 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { prisma } from '../../infrastructure/database/prisma.js';
-import { storageService, resolveUploadsDir } from '../../infrastructure/storage/index.js';
+import { storageService, resolveUploadsDir, r2StorageService } from '../../infrastructure/storage/index.js';
+import { extractR2ObjectKey, resolvePublicMediaUrl, resolveResponsiveSrcSet, toStoredMediaRef } from '../../infrastructure/storage/media-url.js';
+import { mediaService } from '../media/media.service.js';
 import { cache } from '../../infrastructure/redis/cache.js';
 import { RedisKeys } from '../../infrastructure/redis/keys.js';
 import { store } from '../../db/store.js';
@@ -12,7 +14,7 @@ import { shiprocketCatalogService } from '../shiprocket/shiprocket-catalog.servi
 import { shiprocketClient } from '../shiprocket/shiprocket.client.js';
 import { shiprocketRefundService } from '../shiprocket/shiprocket-refund.service.js';
 
-// Helper to ensure image file is prefixed with the actual productId and placed in the /uploads/products/ folder
+// Helper to ensure image payload is stored as an R2 object key (or legacy /uploads/ path)
 async function ensurePrefixedWithProductId(
   imageUrl: string | undefined,
   productId: string,
@@ -20,9 +22,13 @@ async function ensurePrefixedWithProductId(
   folder: string = 'products'
 ): Promise<string> {
   if (!imageUrl) return '/dummy-product.jpg';
-  // If it's a base64 payload, process it directly with the productId prefix into the folder
   if (imageUrl.startsWith('data:image/') || imageUrl.includes(';base64,')) {
-    return await processImagePayload(imageUrl, `${productId}-${kind}`, folder);
+    return await processImagePayload(imageUrl, `${productId}-${kind}`, folder, productId);
+  }
+
+  const r2Key = extractR2ObjectKey(imageUrl);
+  if (r2Key) {
+    return r2Key;
   }
 
   let normalizedUrl = imageUrl;
@@ -138,12 +144,12 @@ async function persistProductToPostgres(prod: Product) {
         isReturnable: prod.isReturnable !== undefined ? !!prod.isReturnable : true,
         returnDays: Number(prod.returnDays) || 7,
         status: prod.status || 'Published',
-        primaryImage: prod.primaryImage || '/dummy-product.jpg',
-        secondaryImage: prod.secondaryImage || prod.primaryImage || '/dummy-product.jpg',
+        primaryImage: toStoredMediaRef(prod.primaryImage || '/dummy-product.jpg'),
+        secondaryImage: toStoredMediaRef(prod.secondaryImage || prod.primaryImage || '/dummy-product.jpg'),
         galleryImages: Array.isArray(prod.galleryImages) && prod.galleryImages.length > 0
-          ? prod.galleryImages
-          : [prod.primaryImage || '/dummy-product.jpg'],
-        bottomImages: Array.isArray(prod.bottomImages) ? prod.bottomImages : [],
+          ? prod.galleryImages.map((g: string) => toStoredMediaRef(g)).filter(Boolean)
+          : [toStoredMediaRef(prod.primaryImage || '/dummy-product.jpg')],
+        bottomImages: Array.isArray(prod.bottomImages) ? prod.bottomImages.map((b: string) => toStoredMediaRef(b)).filter(Boolean) : [],
         description: prod.description || prod.name,
         uses: Array.isArray(prod.uses) && prod.uses.length > 0 ? prod.uses : [prod.shortBenefit || 'Supports general health'],
         directions: prod.directions || null,
@@ -170,10 +176,10 @@ async function persistProductToPostgres(prod: Product) {
         isReturnable: prod.isReturnable !== undefined ? !!prod.isReturnable : true,
         returnDays: Number(prod.returnDays) || 7,
         status: prod.status,
-        primaryImage: prod.primaryImage,
-        secondaryImage: prod.secondaryImage,
-        galleryImages: Array.isArray(prod.galleryImages) ? prod.galleryImages : [],
-        bottomImages: Array.isArray(prod.bottomImages) ? prod.bottomImages : [],
+        primaryImage: toStoredMediaRef(prod.primaryImage),
+        secondaryImage: toStoredMediaRef(prod.secondaryImage),
+        galleryImages: Array.isArray(prod.galleryImages) ? prod.galleryImages.map((g: string) => toStoredMediaRef(g)).filter(Boolean) : [],
+        bottomImages: Array.isArray(prod.bottomImages) ? prod.bottomImages.map((b: string) => toStoredMediaRef(b)).filter(Boolean) : [],
         description: prod.description,
         uses: Array.isArray(prod.uses) ? prod.uses : [],
         directions: prod.directions,
@@ -197,31 +203,40 @@ async function persistProductToPostgres(prod: Product) {
     await prisma.productImage.deleteMany({ where: { productId: prod.id } }).catch(() => { });
     const imagesToInsert: any[] = [];
     if (prod.primaryImage) {
+      const storedPrimary = toStoredMediaRef(prod.primaryImage);
       imagesToInsert.push({
         id: `img_pri_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`,
         productId: prod.id,
-        url: prod.primaryImage,
+        url: storedPrimary,
+        objectKey: extractR2ObjectKey(storedPrimary),
         kind: 'primary',
+        isPrimary: true,
         sortOrder: 0
       });
     }
     if (prod.secondaryImage && prod.secondaryImage !== prod.primaryImage) {
+      const storedSecondary = toStoredMediaRef(prod.secondaryImage);
       imagesToInsert.push({
         id: `img_sec_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`,
         productId: prod.id,
-        url: prod.secondaryImage,
+        url: storedSecondary,
+        objectKey: extractR2ObjectKey(storedSecondary),
         kind: 'secondary',
+        isPrimary: false,
         sortOrder: 1
       });
     }
     if (Array.isArray(prod.galleryImages)) {
       prod.galleryImages.forEach((imgUrl: string, idx: number) => {
         if (imgUrl && imgUrl !== prod.primaryImage && imgUrl !== prod.secondaryImage) {
+          const storedGal = toStoredMediaRef(imgUrl);
           imagesToInsert.push({
             id: `img_gal_${Date.now()}_${idx}_${Math.floor(100 + Math.random() * 900)}`,
             productId: prod.id,
-            url: imgUrl,
+            url: storedGal,
+            objectKey: extractR2ObjectKey(storedGal),
             kind: 'gallery',
+            isPrimary: false,
             sortOrder: idx + 2
           });
         }
@@ -232,6 +247,14 @@ async function persistProductToPostgres(prod: Product) {
         console.warn('Note on productImage insertion:', e.message);
       });
     }
+
+    const allProductMediaRefs = [
+      prod.primaryImage,
+      prod.secondaryImage,
+      ...(Array.isArray(prod.galleryImages) ? prod.galleryImages : []),
+      ...(Array.isArray(prod.bottomImages) ? prod.bottomImages : [])
+    ].filter((u): u is string => typeof u === 'string' && u.length > 0);
+    await mediaService.linkVerifiedAssetsToResource('PRODUCT', prod.id, allProductMediaRefs).catch(() => { });
 
     // 4. Sync product_coupons table
     if (Array.isArray(prod.attachedCouponIds) && prod.attachedCouponIds.length > 0) {
@@ -558,25 +581,49 @@ export class AdminService {
       else if (stock === 'out_of_stock') where.stock = 0;
     }
 
+    const cacheKey = RedisKeys.adminProductList(
+      JSON.stringify({ search, category, status, stock, p, l })
+    );
+    const cached = await cache.get<{ data: any[]; total: number; page: number; limit: number }>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
     const [dbProducts, total] = await Promise.all([
       prisma.product.findMany({
         where,
         skip: (p - 1) * l,
         take: l,
         orderBy: { createdAt: 'desc' },
-        include: { images: true, category: true }
+        include: {
+          images: true,
+          category: true
+        }
       }),
       prisma.product.count({ where })
     ]);
 
-    const formatted = dbProducts.map((prod: any) => ({
-      ...prod,
-      category: prod.category?.name || prod.dosageForm,
-      brand: prod.brandName || 'MedStore Labs',
-      secondaryImages: prod.galleryImages || []
-    }));
+    const formatted = dbProducts.map((prod: any) => {
+      const gallery = Array.isArray(prod.galleryImages)
+        ? prod.galleryImages.map((g: string) => resolvePublicMediaUrl(g))
+        : [];
+      return {
+        ...prod,
+        primaryImage: resolvePublicMediaUrl(prod.primaryImage),
+        secondaryImage: resolvePublicMediaUrl(prod.secondaryImage || prod.primaryImage),
+        galleryImages: gallery,
+        bottomImages: Array.isArray(prod.bottomImages)
+          ? prod.bottomImages.map((b: string) => resolvePublicMediaUrl(b))
+          : [],
+        category: prod.category?.name || prod.dosageForm,
+        brand: prod.brandName || 'MedStore Labs',
+        secondaryImages: gallery
+      };
+    });
 
-    return { data: formatted, total, page: p, limit: l };
+    const result = { data: formatted, total, page: p, limit: l };
+    await cache.set(cacheKey, result, 120);
+    return result;
   }
 
   async createProduct(body: any, adminName?: string) {
@@ -629,6 +676,14 @@ export class AdminService {
     // 1. Persist directly to PostgreSQL database
     await persistProductToPostgres(newProduct);
 
+    const responseProduct = {
+      ...newProduct,
+      primaryImage: resolvePublicMediaUrl(newProduct.primaryImage),
+      secondaryImage: resolvePublicMediaUrl(newProduct.secondaryImage),
+      galleryImages: newProduct.galleryImages.map((g) => resolvePublicMediaUrl(g)),
+      bottomImages: (newProduct.bottomImages || []).map((b) => resolvePublicMediaUrl(b))
+    };
+
     // 2. Sync attached coupons in store
     if (Array.isArray(body.attachedCouponIds) && body.attachedCouponIds.length > 0) {
       store.coupons.forEach(c => {
@@ -642,8 +697,13 @@ export class AdminService {
     // 3. Keep in-memory store synchronized
     store.products.unshift(newProduct);
 
-    // Invalidate product cache
-    await cache.delByPrefix('catalog:product').catch(() => { });
+    // Invalidate product & category caches
+    await Promise.all([
+      cache.delByPrefix('catalog:product').catch(() => { }),
+      cache.delByPrefix('admin:products:').catch(() => { }),
+      cache.del(RedisKeys.categories()).catch(() => { }),
+      cache.del(RedisKeys.categoriesAdmin()).catch(() => { })
+    ]);
     shiprocketCatalogService.triggerProductSyncAsync(newProduct);
 
     store.auditLogs.unshift({
@@ -658,7 +718,7 @@ export class AdminService {
       timestamp: new Date().toISOString()
     });
 
-    return newProduct;
+    return responseProduct;
   }
 
   async updateProduct(id: string, body: any, adminName?: string) {
@@ -715,6 +775,35 @@ export class AdminService {
     // 1. Persist to PostgreSQL database
     await persistProductToPostgres(updatedProduct);
 
+    // Clean up replaced/removed R2 object keys safely after DB update
+    if (hasImageUpdates) {
+      const oldRefs = [
+        existingProd.primaryImage,
+        existingProd.secondaryImage,
+        ...(Array.isArray(existingProd.galleryImages) ? existingProd.galleryImages : []),
+        ...(Array.isArray(existingProd.bottomImages) ? existingProd.bottomImages : [])
+      ];
+      const newKeys = new Set(
+        [
+          updatedProduct.primaryImage,
+          updatedProduct.secondaryImage,
+          ...(Array.isArray(updatedProduct.galleryImages) ? updatedProduct.galleryImages : []),
+          ...(Array.isArray(updatedProduct.bottomImages) ? updatedProduct.bottomImages : [])
+        ]
+          .map((v) => extractR2ObjectKey(v))
+          .filter((k): k is string => Boolean(k))
+      );
+      const removedR2Keys = oldRefs
+        .map((v) => extractR2ObjectKey(v))
+        .filter((k): k is string => Boolean(k))
+        .filter((k) => !newKeys.has(k));
+      if (removedR2Keys.length > 0) {
+        await mediaService
+          .replaceObjectKeysForResource('PRODUCT', id, removedR2Keys, 'product_image_replaced')
+          .catch(() => {});
+      }
+    }
+
     // 2. Sync attached coupons
     if (Array.isArray(body.attachedCouponIds)) {
       store.coupons.forEach(c => {
@@ -737,7 +826,9 @@ export class AdminService {
     // Invalidate product and category caches so status/count changes reflect immediately
     await Promise.all([
       cache.delByPrefix('catalog:product').catch(() => {}),
-      cache.del(RedisKeys.categories()).catch(() => {})
+      cache.delByPrefix('admin:products:').catch(() => {}),
+      cache.del(RedisKeys.categories()).catch(() => {}),
+      cache.del(RedisKeys.categoriesAdmin()).catch(() => {})
     ]);
     shiprocketCatalogService.triggerProductSyncAsync(updatedProduct);
 
@@ -754,13 +845,29 @@ export class AdminService {
       timestamp: new Date().toISOString()
     });
 
-    return updatedProduct;
+    return {
+      ...updatedProduct,
+      primaryImage: resolvePublicMediaUrl(updatedProduct.primaryImage),
+      secondaryImage: resolvePublicMediaUrl(updatedProduct.secondaryImage),
+      galleryImages: Array.isArray(updatedProduct.galleryImages)
+        ? updatedProduct.galleryImages.map((g) => resolvePublicMediaUrl(g))
+        : [],
+      bottomImages: Array.isArray(updatedProduct.bottomImages)
+        ? updatedProduct.bottomImages.map((b) => resolvePublicMediaUrl(b))
+        : []
+    };
   }
 
   async deleteProduct(id: string, adminName?: string) {
     const dbProd: any = await prisma.product.findUnique({
       where: { id },
-      include: { category: true, variants: true, combos: true, images: true }
+      include: {
+        category: true,
+        variants: true,
+        combos: { include: { mediaAssets: { where: { deletedAt: null } } } },
+        images: true,
+        mediaAssets: { where: { deletedAt: null } }
+      }
     }).catch(() => null);
     const storeProd = store.products.find(p => p.id === id);
 
@@ -769,26 +876,56 @@ export class AdminService {
     }
 
     const deletedSnapshot = dbProd || storeProd;
-    const candidateImageUrls = Array.from(
-      new Set<string>(
-        [
-          deletedSnapshot?.primaryImage,
-          deletedSnapshot?.secondaryImage,
-          ...(Array.isArray(deletedSnapshot?.galleryImages) ? deletedSnapshot.galleryImages : []),
-          ...(Array.isArray(deletedSnapshot?.bottomImages) ? deletedSnapshot.bottomImages : []),
-          ...(Array.isArray(deletedSnapshot?.images) ? deletedSnapshot.images.map((img: any) => img?.url) : []),
-          ...(Array.isArray(deletedSnapshot?.combos) ? deletedSnapshot.combos.map((c: any) => c?.image) : [])
-        ].filter((u): u is string => typeof u === 'string' && u.startsWith('/uploads/'))
-      )
-    );
+    const allRefs: Array<string | null | undefined> = [
+      deletedSnapshot?.primaryImage,
+      deletedSnapshot?.secondaryImage,
+      ...(Array.isArray(deletedSnapshot?.galleryImages) ? deletedSnapshot.galleryImages : []),
+      ...(Array.isArray(deletedSnapshot?.bottomImages) ? deletedSnapshot.bottomImages : []),
+      ...(Array.isArray(deletedSnapshot?.images) ? deletedSnapshot.images.map((img: any) => img?.url) : []),
+      ...(Array.isArray(deletedSnapshot?.images) ? deletedSnapshot.images.map((img: any) => img?.objectKey) : []),
+      ...(Array.isArray(deletedSnapshot?.images)
+        ? deletedSnapshot.images.flatMap((img: any) =>
+            img?.variants && typeof img.variants === 'object'
+              ? Object.values(img.variants as Record<string, string>)
+              : []
+          )
+        : []),
+      ...(Array.isArray(deletedSnapshot?.combos) ? deletedSnapshot.combos.map((c: any) => c?.image) : []),
+      ...(Array.isArray(deletedSnapshot?.combos)
+        ? deletedSnapshot.combos.flatMap((c: any) =>
+            Array.isArray(c?.mediaAssets) ? c.mediaAssets.map((m: any) => m?.objectKey) : []
+          )
+        : []),
+      ...(Array.isArray(deletedSnapshot?.mediaAssets) ? deletedSnapshot.mediaAssets.map((m: any) => m?.objectKey) : [])
+    ];
+
+    const targets: Array<{ resourceType: 'PRODUCT' | 'COMBO'; resourceId: string }> = [
+      { resourceType: 'PRODUCT', resourceId: id },
+      ...(Array.isArray(deletedSnapshot?.combos)
+        ? deletedSnapshot.combos
+            .filter((c: any) => typeof c?.id === 'string' && c.id.length > 0)
+            .map((c: any) => ({ resourceType: 'COMBO' as const, resourceId: c.id }))
+        : [])
+    ];
+
+    const mediaSnapshot = await mediaService
+      .collectDeletionSnapshot(targets, allRefs)
+      .catch(() => ({
+        assetIds: [],
+        objectKeys: allRefs.map((u) => extractR2ObjectKey(u)).filter((k): k is string => Boolean(k)),
+        localUrls: allRefs.filter((u): u is string => typeof u === 'string' && u.startsWith('/uploads/'))
+      }));
 
     if (dbProd) {
       await prisma.wishlist.deleteMany({ where: { productId: id } }).catch(() => {});
       await prisma.product.delete({ where: { id } });
     }
 
+    await mediaService.finalizeDeletionSnapshot(mediaSnapshot, 'product_deleted').catch((err) => {
+      console.warn('[DeleteProduct] Failed R2 media cleanup:', err?.message || err);
+    });
     await Promise.all(
-      candidateImageUrls.map((imgUrl) => storageService.deleteFile(imgUrl).catch(() => false))
+      mediaSnapshot.localUrls.map((imgUrl) => storageService.deleteFile(imgUrl).catch(() => false))
     );
 
     store.products = store.products.filter(p => p.id !== id);
@@ -796,7 +933,9 @@ export class AdminService {
     // Invalidate product and category caches
     await Promise.all([
       cache.delByPrefix('catalog:product').catch(() => {}),
-      cache.del(RedisKeys.categories()).catch(() => {})
+      cache.delByPrefix('admin:products:').catch(() => {}),
+      cache.del(RedisKeys.categories()).catch(() => {}),
+      cache.del(RedisKeys.categoriesAdmin()).catch(() => {})
     ]);
 
     if (deletedSnapshot) {
@@ -903,11 +1042,12 @@ export class AdminService {
       timestamp: new Date().toISOString()
     });
 
-    await cache.del(RedisKeys.product(product.id)).catch(() => { });
-    if (product.slug) {
-      await cache.del(RedisKeys.product(product.slug)).catch(() => { });
-    }
-    await cache.delByPrefix('catalog:product').catch(() => { });
+    await Promise.all([
+      cache.del(RedisKeys.product(product.id)).catch(() => { }),
+      ...(product.slug ? [cache.del(RedisKeys.product(product.slug)).catch(() => { })] : []),
+      cache.delByPrefix('catalog:product').catch(() => { }),
+      cache.delByPrefix('admin:products:').catch(() => { })
+    ]);
 
     return {
       rating: calculated,
@@ -1145,28 +1285,64 @@ export class AdminService {
     }
 
     const buffer = Buffer.from(base64Data, 'base64');
+    if (r2StorageService.isConfigured()) {
+      const folderMap: Record<string, 'PRODUCT' | 'COMBO' | 'CATEGORY' | 'BANNER' | 'BRAND'> = {
+        products: 'PRODUCT',
+        combos: 'COMBO',
+        categories: 'CATEGORY',
+        banners: 'BANNER',
+        brands: 'BRAND'
+      };
+      const resourceType = folderMap[(folder || 'products').toLowerCase()] || 'PRODUCT';
+      const resourceId = (prefix || `draft_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '') || `draft_${Date.now()}`;
+      const uploaded = await mediaService.uploadBufferAndCreateAssets({
+        resourceType,
+        resourceId,
+        buffer,
+        optimizeVariants: true
+      });
+      return uploaded.publicUrl;
+    }
+
     const safeName = prefix ? `${prefix}-${fileName}` : `${Date.now()}-${fileName}`;
     return await storageService.uploadFile(buffer, safeName, mimeType, folder);
   }
 
   // Banner CRUD
   async getBanners() {
-    return await prisma.banner.findMany({
+    const cached = await cache.get<any[]>(RedisKeys.bannersAdmin());
+    if (cached) return cached;
+
+    const banners = await prisma.banner.findMany({
+      include: { mediaAssets: { where: { status: 'VERIFIED', deletedAt: null } } },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }]
     });
+    const mapped = banners.map((b: any) => {
+      const srcSet = resolveResponsiveSrcSet(b.mediaAssets || []);
+      return {
+        ...b,
+        imageKey: extractR2ObjectKey(b.imageUrl),
+        imageUrl: resolvePublicMediaUrl(b.imageUrl),
+        ...(srcSet ? { srcSet } : {})
+      };
+    });
+    await cache.set(RedisKeys.bannersAdmin(), mapped, 300);
+    return mapped;
   }
 
   async createBanner(body: any, adminName?: string) {
     if (!body.title) {
       throw new Error('Banner title is required.');
     }
-    let imageUrl = body.imageUrl || '/dummy-product.jpg';
+    const id = body.id || `banner_${Date.now()}`;
+    let imageUrl = toStoredMediaRef(body.imageUrl || '/dummy-product.jpg');
     if (imageUrl.startsWith('data:image/') || imageUrl.includes(';base64,')) {
-      imageUrl = await processImagePayload(imageUrl, `banner-${Date.now()}`, 'banners');
+      imageUrl = await processImagePayload(imageUrl, id, 'banners', id);
     }
 
     const banner = await prisma.banner.create({
       data: {
+        id,
         title: body.title,
         imageUrl,
         linkUrl: body.linkUrl || null,
@@ -1175,8 +1351,19 @@ export class AdminService {
       }
     });
 
-    store.banners.unshift(banner as any);
-    await cache.del('marketing:banners').catch(() => { });
+    await mediaService.linkVerifiedAssetsToResource('BANNER', banner.id, [imageUrl]).catch(() => { });
+
+    const responseBanner = {
+      ...banner,
+      imageKey: extractR2ObjectKey(banner.imageUrl),
+      imageUrl: resolvePublicMediaUrl(banner.imageUrl)
+    };
+
+    store.banners.unshift(responseBanner as any);
+    await Promise.all([
+      cache.del(RedisKeys.bannersPublic()).catch(() => { }),
+      cache.del(RedisKeys.bannersAdmin()).catch(() => { })
+    ]);
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -1189,7 +1376,7 @@ export class AdminService {
       timestamp: new Date().toISOString()
     });
 
-    return banner;
+    return responseBanner;
   }
 
   async updateBanner(id: string, body: any, adminName?: string) {
@@ -1198,10 +1385,12 @@ export class AdminService {
       throw new Error('Banner not found.');
     }
 
-    let imageUrl = body.imageUrl !== undefined ? body.imageUrl : existing.imageUrl;
+    let imageUrl = body.imageUrl !== undefined ? toStoredMediaRef(body.imageUrl) : existing.imageUrl;
     if (imageUrl && (imageUrl.startsWith('data:image/') || imageUrl.includes(';base64,'))) {
-      imageUrl = await processImagePayload(imageUrl, `banner-${Date.now()}`, 'banners');
+      imageUrl = await processImagePayload(imageUrl, `banner-${id}`, 'banners', id);
     }
+
+    const oldBannerKey = existing.imageUrl && existing.imageUrl !== imageUrl ? extractR2ObjectKey(existing.imageUrl) : null;
 
     const updated = await prisma.banner.update({
       where: { id },
@@ -1214,9 +1403,25 @@ export class AdminService {
       }
     });
 
+    await mediaService.linkVerifiedAssetsToResource('BANNER', updated.id, [imageUrl]).catch(() => { });
+    if (oldBannerKey) {
+      await mediaService
+        .replaceObjectKeysForResource('BANNER', id, [oldBannerKey], 'banner_image_replaced')
+        .catch(() => { });
+    }
+
+    const responseBanner = {
+      ...updated,
+      imageKey: extractR2ObjectKey(updated.imageUrl),
+      imageUrl: resolvePublicMediaUrl(updated.imageUrl)
+    };
+
     const storeIdx = store.banners.findIndex(b => b.id === id);
-    if (storeIdx !== -1) store.banners[storeIdx] = updated as any;
-    await cache.del('marketing:banners').catch(() => { });
+    if (storeIdx !== -1) store.banners[storeIdx] = responseBanner as any;
+    await Promise.all([
+      cache.del(RedisKeys.bannersPublic()).catch(() => { }),
+      cache.del(RedisKeys.bannersAdmin()).catch(() => { })
+    ]);
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,
@@ -1229,18 +1434,34 @@ export class AdminService {
       timestamp: new Date().toISOString()
     });
 
-    return updated;
+    return responseBanner;
   }
 
   async deleteBanner(id: string, adminName?: string) {
-    const existing = await prisma.banner.findUnique({ where: { id } });
+    const existing = await prisma.banner.findUnique({
+      where: { id },
+      include: { mediaAssets: { where: { deletedAt: null } } }
+    });
     if (!existing) {
       throw new Error('Banner not found.');
     }
 
+    const keysToDelete = [
+      existing.imageUrl,
+      ...existing.mediaAssets.map((m) => m.objectKey)
+    ].filter((v): v is string => Boolean(v));
+
+    const mediaSnapshot = await mediaService
+      .collectDeletionSnapshot([{ resourceType: 'BANNER', resourceId: id }], keysToDelete)
+      .catch(() => ({ assetIds: [], objectKeys: keysToDelete, localUrls: [] }));
+
     await prisma.banner.delete({ where: { id } });
+    await mediaService.finalizeDeletionSnapshot(mediaSnapshot, 'banner_deleted').catch(() => { });
     store.banners = store.banners.filter(b => b.id !== id);
-    await cache.del('marketing:banners').catch(() => { });
+    await Promise.all([
+      cache.del(RedisKeys.bannersPublic()).catch(() => { }),
+      cache.del(RedisKeys.bannersAdmin()).catch(() => { })
+    ]);
 
     store.auditLogs.unshift({
       id: `log_${Date.now()}`,

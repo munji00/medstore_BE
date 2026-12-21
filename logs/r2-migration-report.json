@@ -1,0 +1,134 @@
+{
+  "startedAt": "2026-12-20T12:45:14.391Z",
+  "finishedAt": "2026-12-20T12:45:20.260Z",
+  "dryRun": true,
+  "verifyOnly": false,
+  "retryFailed": false,
+  "uploadsDir": "C:\\Users\\mohd umair siddiqui\\Desktop\\med_store\\client\\public\\uploads",
+  "counts": {
+    "scannedRefs": 7,
+    "migrated": 0,
+    "dryRunPlanned": 0,
+    "skippedAlreadyR2": 0,
+    "missingLocalFiles": 7,
+    "failures": 0,
+    "orphanedLocalFiles": 4,
+    "verifiedR2": 0,
+    "missingR2Objects": 0
+  },
+  "results": [
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797685967463",
+      "field": "primaryImage",
+      "sourceRef": "/uploads/products/prod_1797685967463-primary-1797686213736.jpeg",
+      "status": "missing_local",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797685967463",
+      "field": "secondaryImage",
+      "sourceRef": "/uploads/products/prod_1797685967463-secondary-1797686213798.jpeg",
+      "status": "missing_local",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797685967463",
+      "field": "galleryImages[1]",
+      "sourceRef": "/uploads/products/prod_1797685967463-gallery-2-1797686213798.png",
+      "status": "missing_local",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797687633351",
+      "field": "primaryImage",
+      "sourceRef": "/uploads/products/prod_1797687633351-primary-1797747932040.png",
+      "status": "missing_local",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797687633351",
+      "field": "secondaryImage",
+      "sourceRef": "/uploads/products/prod_1797687633351-secondary-1797747932043.jpeg",
+      "status": "missing_local",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797687633351",
+      "field": "galleryImages[1]",
+      "sourceRef": "/uploads/products/prod_1797687633351-gallery-2-1797747932046.jpeg",
+      "status": "missing_local",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797687633351",
+      "field": "galleryImages[2]",
+      "sourceRef": "/uploads/products/prod_1797687633351-gallery-3-1797747932048.webp",
+      "status": "missing_local",
+      "error": "Local file not found on disk"
+    }
+  ],
+  "failedRefs": [
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797685967463",
+      "field": "primaryImage",
+      "sourceRef": "/uploads/products/prod_1797685967463-primary-1797686213736.jpeg",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797685967463",
+      "field": "secondaryImage",
+      "sourceRef": "/uploads/products/prod_1797685967463-secondary-1797686213798.jpeg",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797685967463",
+      "field": "galleryImages[1]",
+      "sourceRef": "/uploads/products/prod_1797685967463-gallery-2-1797686213798.png",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797687633351",
+      "field": "primaryImage",
+      "sourceRef": "/uploads/products/prod_1797687633351-primary-1797747932040.png",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797687633351",
+      "field": "secondaryImage",
+      "sourceRef": "/uploads/products/prod_1797687633351-secondary-1797747932043.jpeg",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797687633351",
+      "field": "galleryImages[1]",
+      "sourceRef": "/uploads/products/prod_1797687633351-gallery-2-1797747932046.jpeg",
+      "error": "Local file not found on disk"
+    },
+    {
+      "resourceType": "PRODUCT",
+      "resourceId": "prod_1797687633351",
+      "field": "galleryImages[2]",
+      "sourceRef": "/uploads/products/prod_1797687633351-gallery-3-1797747932048.webp",
+      "error": "Local file not found on disk"
+    }
+  ],
+  "orphanedLocalFiles": [
+    "banners\\1795595192978-banner-1795595192976-1795595192978.png",
+    "banners\\1795595223124-banner-1795595223123-1795595223124.png",
+    "combos\\combo-prod_1795513117984-1795935582325.jpeg",
+    "combos\\combo-prod_1795513117984-1795935582354.jpeg"
+  ]
+}

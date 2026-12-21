@@ -5,6 +5,9 @@ import { AppError } from '../../common/errors/app.error.js';
 import { ErrorCodes } from '../../common/errors/error.codes.js';
 import { logger } from '../../observability/logger.js';
 import { store } from '../../db/store.js';
+import { resolvePublicMediaUrl } from '../../infrastructure/storage/media-url.js';
+import { buildVariantsSummary } from '../media/media.service.js';
+import { prisma } from '../../infrastructure/database/prisma.js';
 
 export class ProductService {
   private repo = new ProductRepository();
@@ -35,14 +38,56 @@ export class ProductService {
     const { items, count } = await this.repo.findMany(filter, skip, limit, orderBy);
     const totalPages = Math.ceil(count / limit);
 
-    const mappedItems = items.map((p: any) => ({
-      ...p,
-      category: p.category?.name || p.dosageForm,
-      categorySlug: p.category?.slug,
-      primaryImage: p.primaryImage || '/dummy-product.jpg',
-      secondaryImage: p.secondaryImage || p.primaryImage || '/dummy-product.jpg',
-      galleryImages: Array.isArray(p.galleryImages) && p.galleryImages.length > 0 ? p.galleryImages : [p.primaryImage || '/dummy-product.jpg']
-    }));
+    // Only query combo mediaAssets for combos that actually have a custom R2 image
+    const comboIdsWithImages = items
+      .flatMap((p: any) => (Array.isArray(p.combos) ? p.combos : []))
+      .filter((c: any) => Boolean(c?.image))
+      .map((c: any) => c.id);
+    const comboAssets = comboIdsWithImages.length
+      ? await prisma.mediaAsset
+          .findMany({
+            where: { resourceType: 'COMBO', resourceId: { in: comboIdsWithImages }, status: 'VERIFIED', deletedAt: null }
+          })
+          .catch(() => [])
+      : [];
+    const comboAssetMap = new Map<string, any[]>();
+    for (const a of comboAssets) {
+      const list = comboAssetMap.get(a.resourceId) || [];
+      list.push(a);
+      comboAssetMap.set(a.resourceId, list);
+    }
+
+    const mappedItems = items.map((p: any) => {
+      const primaryUrl = resolvePublicMediaUrl(p.primaryImage);
+      const secondaryUrl = resolvePublicMediaUrl(p.secondaryImage || p.primaryImage);
+      const galleryUrls =
+        Array.isArray(p.galleryImages) && p.galleryImages.length > 0
+          ? p.galleryImages.map((g: string) => resolvePublicMediaUrl(g))
+          : [primaryUrl];
+      const mediaGroups = Array.isArray(p.mediaAssets) ? buildVariantsSummary(p.mediaAssets) : [];
+      const primaryMediaGroup = mediaGroups[0];
+      const combos = Array.isArray(p.combos)
+        ? p.combos.map((c: any) => {
+            const cGroups = buildVariantsSummary(comboAssetMap.get(c.id) || []);
+            return {
+              ...c,
+              image: c.image ? resolvePublicMediaUrl(c.image) : null,
+              ...(cGroups[0]?.srcSet ? { srcSet: cGroups[0].srcSet } : {})
+            };
+          })
+        : [];
+      return {
+        ...p,
+        category: p.category?.name || p.dosageForm,
+        categorySlug: p.category?.slug,
+        primaryImage: primaryUrl,
+        secondaryImage: secondaryUrl,
+        primaryImageSrcSet: primaryMediaGroup?.srcSet,
+        imageVariants: mediaGroups,
+        galleryImages: galleryUrls,
+        combos
+      };
+    });
 
     const result = {
       items: mappedItems,
@@ -66,17 +111,54 @@ export class ProductService {
       throw new AppError(404, ErrorCodes.RESOURCE_NOT_FOUND, `Product not found: ${idOrSlug}`);
     }
 
+    const primaryUrl = resolvePublicMediaUrl(product.primaryImage);
+    const secondaryUrl = resolvePublicMediaUrl(product.secondaryImage || product.primaryImage);
+    const galleryUrls =
+      Array.isArray(product.galleryImages) && product.galleryImages.length > 0
+        ? product.galleryImages.map((g: string) => resolvePublicMediaUrl(g))
+        : [primaryUrl];
+    const bottomUrls = Array.isArray((product as any).bottomImages)
+      ? (product as any).bottomImages.map((b: string) => resolvePublicMediaUrl(b))
+      : [];
+
+    const mediaGroups = Array.isArray((product as any).mediaAssets)
+      ? buildVariantsSummary((product as any).mediaAssets)
+      : [];
+
+    const rawCombos = Array.isArray((product as any).combos) ? (product as any).combos : [];
+    const comboIds = rawCombos.map((c: any) => c.id);
+    const comboAssets = comboIds.length
+      ? await prisma.mediaAsset
+          .findMany({
+            where: { resourceType: 'COMBO', resourceId: { in: comboIds }, status: 'VERIFIED', deletedAt: null }
+          })
+          .catch(() => [])
+      : [];
+    const comboAssetMap = new Map<string, any[]>();
+    for (const a of comboAssets) {
+      const list = comboAssetMap.get(a.resourceId) || [];
+      list.push(a);
+      comboAssetMap.set(a.resourceId, list);
+    }
+
     const mappedProduct: any = {
       ...product,
       category: (product as any).category?.name || (product as any).dosageForm,
       categorySlug: (product as any).category?.slug,
-      primaryImage: product.primaryImage || '/dummy-product.jpg',
-      secondaryImage: product.secondaryImage || product.primaryImage || '/dummy-product.jpg',
-      galleryImages: Array.isArray(product.galleryImages) && product.galleryImages.length > 0
-        ? product.galleryImages
-        : [product.primaryImage || '/dummy-product.jpg'],
-      bottomImages: Array.isArray((product as any).bottomImages) ? (product as any).bottomImages : [],
-      combos: (product as any).combos || []
+      primaryImage: primaryUrl,
+      secondaryImage: secondaryUrl,
+      primaryImageSrcSet: mediaGroups[0]?.srcSet,
+      imageVariants: mediaGroups,
+      galleryImages: galleryUrls,
+      bottomImages: bottomUrls,
+      combos: rawCombos.map((c: any) => {
+        const cGroups = buildVariantsSummary(comboAssetMap.get(c.id) || []);
+        return {
+          ...c,
+          image: c.image ? resolvePublicMediaUrl(c.image) : null,
+          ...(cGroups[0]?.srcSet ? { srcSet: cGroups[0].srcSet } : {})
+        };
+      })
     };
 
     await cache.set(cacheKey, mappedProduct, 600);

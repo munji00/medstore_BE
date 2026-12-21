@@ -2,14 +2,25 @@ import { Worker } from 'bullmq';
 import { redisConfig } from './config/redis.config.js';
 import { QUEUE_NAMES } from './infrastructure/queue/queue.constants.js';
 import { logger } from './observability/logger.js';
-import { EmailService } from './infrastructure/email/email.service.js';
-import { smsService } from './infrastructure/sms/sms.service.js';
+// Disabled until full email/notification/order-queue workflows are enabled:
+// import { EmailService } from './infrastructure/email/email.service.js';
+// import { smsService } from './infrastructure/sms/sms.service.js';
+import { mediaService } from './modules/media/media.service.js';
 
 logger.info('🚀 Starting MedStore Queue Worker Process...');
 
-const emailService = new EmailService();
+const redisConnection = {
+  host: redisConfig.host,
+  port: redisConfig.port,
+  username: redisConfig.username,
+  password: redisConfig.password || undefined,
+  db: redisConfig.db,
+  ...(redisConfig.tls ? { tls: redisConfig.tls } : {})
+};
 
-// Email Queue Worker
+/*
+// Email Queue Worker (disabled while no notification/email system is active)
+const emailService = new EmailService();
 const emailWorker = new Worker(
   QUEUE_NAMES.EMAIL,
   async job => {
@@ -18,27 +29,10 @@ const emailWorker = new Worker(
     await emailService.send(to, subject, body);
     return { sent: true };
   },
-  {
-    connection: {
-      host: redisConfig.host,
-      port: redisConfig.port,
-      username: redisConfig.username,
-      password: redisConfig.password || undefined,
-      db: redisConfig.db,
-      ...(redisConfig.tls ? { tls: redisConfig.tls } : {})
-    }
-  }
+  { connection: redisConnection }
 );
 
-emailWorker.on('completed', job => {
-  logger.info(`Email Job [${job.id}] completed successfully.`);
-});
-
-emailWorker.on('failed', (job, err) => {
-  logger.error(`Email Job [${job?.id}] failed:`, err);
-});
-
-// Notification Queue Worker
+// Notification Queue Worker (disabled while no notification system is active)
 const notificationWorker = new Worker(
   QUEUE_NAMES.NOTIFICATION,
   async job => {
@@ -51,35 +45,45 @@ const notificationWorker = new Worker(
     }
     return { delivered: true };
   },
-  {
-    connection: {
-      host: redisConfig.host,
-      port: redisConfig.port,
-      username: redisConfig.username,
-      password: redisConfig.password || undefined,
-      db: redisConfig.db,
-      ...(redisConfig.tls ? { tls: redisConfig.tls } : {})
-    }
-  }
+  { connection: redisConnection }
 );
 
-// Order Queue Worker
+// Order Queue Worker (disabled while Fastrr checkout handles order lifecycle)
 const orderWorker = new Worker(
   QUEUE_NAMES.ORDER,
   async job => {
     logger.info(`Processing Order Processing Job [${job.id}]: ${job.name}`);
     return { processed: true };
   },
-  {
-    connection: {
-      host: redisConfig.host,
-      port: redisConfig.port,
-      username: redisConfig.username,
-      password: redisConfig.password || undefined,
-      db: redisConfig.db,
-      ...(redisConfig.tls ? { tls: redisConfig.tls } : {})
+  { connection: redisConnection }
+);
+*/
+
+// Cloudflare R2 Orphaned Media Cleanup Worker (retains retry cleanup if invoked explicitly)
+const mediaCleanupWorker = new Worker(
+  QUEUE_NAMES.MEDIA_CLEANUP,
+  async job => {
+    logger.info(`Processing Media Cleanup Job [${job.id}]: ${job.name}`);
+    if (job.name === 'cleanup_orphans') {
+      return mediaService.cleanupOrphanedObjects(job.data?.olderThanMinutes || 60);
     }
-  }
+    const { objectKeys = [], reason = 'worker_retry', assetIds = [] } = job.data || {};
+    return mediaService.safeDeleteObjectKeys(objectKeys, reason, assetIds);
+  },
+  { connection: redisConnection }
 );
 
-logger.info('Workers initialized for email, notification, and order queues.');
+mediaCleanupWorker.on('failed', (job, err) => {
+  logger.error(`Media Cleanup Job [${job?.id}] failed:`, err);
+});
+
+logger.info('Worker initialized (email/notification/order workers stopped; media-cleanup active).');
+
+const shutdownWorkers = async (signal: string) => {
+  logger.info(`Received ${signal}. Closing BullMQ workers gracefully...`);
+  await Promise.allSettled([mediaCleanupWorker.close()]);
+  process.exit(0);
+};
+
+process.on('SIGINT', () => shutdownWorkers('SIGINT'));
+process.on('SIGTERM', () => shutdownWorkers('SIGTERM'));

@@ -1,4 +1,5 @@
-import { dispatchEmailJob } from '../queue/queues/email.queue.js';
+// Email worker stopped while no email/notification pipeline is active:
+// import { dispatchEmailJob } from '../queue/queues/email.queue.js';
 
 export class EmailService {
   async send(to: string, subject: string, body?: string): Promise<boolean> {
@@ -7,13 +8,13 @@ export class EmailService {
   }
 
   async sendOrderConfirmation(to: string, order: any): Promise<boolean> {
-    console.log(`[EmailService] Order confirmation sent to ${to} for order #${order.orderNumber}`);
-    await dispatchEmailJob({
-      to,
-      subject: `MedStore Order Confirmed #${order.orderNumber}`,
-      template: 'order-confirmation',
-      context: order
-    });
+    console.log(`[EmailService] Order confirmation logged for ${to} (order #${order.orderNumber})`);
+    // await dispatchEmailJob({
+    //   to,
+    //   subject: `MedStore Order Confirmed #${order.orderNumber}`,
+    //   template: 'order-confirmation',
+    //   context: order
+    // });
     return true;
   }
 

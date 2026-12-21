@@ -22,7 +22,10 @@ export const ENV = {
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'admin@medstore2026',
   ADMIN_EMAIL: process.env.ADMIN_EMAIL || 'admin@medstore.com',
   ADMIN_MOBILE: process.env.ADMIN_MOBILE || '+919999999999',
-  CORS_ORIGIN: (process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:3001,http://localhost:5173').split(','),
+  CORS_ORIGIN: (process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:3001,http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
   DEFAULT_DELIVERY_FEE: parseInt(process.env.DEFAULT_DELIVERY_FEE || '40', 10),
   FREE_DELIVERY_THRESHOLD: parseInt(process.env.FREE_DELIVERY_THRESHOLD || '500', 10),
   COD_FEE: parseInt(process.env.COD_FEE || '49', 10),
@@ -53,7 +56,26 @@ export const ENV = {
   SHIPROCKET_REQUEST_TIMEOUT_MS: parseInt(process.env.SHIPROCKET_REQUEST_TIMEOUT_MS || '15000', 10),
   SHIPROCKET_REQUIRE_WEBHOOK_HMAC: process.env.SHIPROCKET_REQUIRE_WEBHOOK_HMAC === 'true',
   PUBLIC_ASSET_BASE_URL: (process.env.PUBLIC_ASSET_BASE_URL || `http://localhost:${process.env.PORT || '5000'}`).replace(/\/$/, ''),
-  CLIENT_APP_URL: (process.env.CLIENT_APP_URL || 'http://localhost:3000').replace(/\/$/, '')
+  CLIENT_APP_URL: (process.env.CLIENT_APP_URL || 'http://localhost:3000').replace(/\/$/, ''),
+  // Cloudflare R2 Storage Configuration
+  STORAGE_PROVIDER: (process.env.STORAGE_PROVIDER || (
+    process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY && process.env.R2_BUCKET_NAME ? 'r2' : 'local'
+  )).toLowerCase(),
+  R2_ACCOUNT_ID: (process.env.R2_ACCOUNT_ID || '').trim(),
+  R2_ACCESS_KEY_ID: (process.env.R2_ACCESS_KEY_ID || '').trim(),
+  R2_SECRET_ACCESS_KEY: (process.env.R2_SECRET_ACCESS_KEY || '').trim(),
+  R2_BUCKET_NAME: (process.env.R2_BUCKET_NAME || 'sidherbs-media').trim(),
+  R2_ENDPOINT: (
+    process.env.R2_ENDPOINT ||
+    (process.env.R2_ACCOUNT_ID ? `https://${process.env.R2_ACCOUNT_ID.trim()}.r2.cloudflarestorage.com` : '')
+  ).trim().replace(/\/+$/, ''),
+  R2_PUBLIC_BASE_URL: (process.env.R2_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
+  R2_PRESIGN_EXPIRES_SECONDS: Math.max(60, Math.min(900, parseInt(process.env.R2_PRESIGN_EXPIRES_SECONDS || '300', 10) || 300)),
+  MEDIA_MAX_PRODUCT_BYTES: (parseInt(process.env.MEDIA_MAX_PRODUCT_MB || '5', 10) || 5) * 1024 * 1024,
+  MEDIA_MAX_COMBO_BYTES: (parseInt(process.env.MEDIA_MAX_COMBO_MB || '5', 10) || 5) * 1024 * 1024,
+  MEDIA_MAX_CATEGORY_BYTES: (parseInt(process.env.MEDIA_MAX_CATEGORY_MB || '3', 10) || 3) * 1024 * 1024,
+  MEDIA_MAX_BANNER_BYTES: (parseInt(process.env.MEDIA_MAX_BANNER_MB || '8', 10) || 8) * 1024 * 1024,
+  MEDIA_MAX_BRAND_BYTES: (parseInt(process.env.MEDIA_MAX_BRAND_MB || '3', 10) || 3) * 1024 * 1024
 };
 
 export const env = ENV;

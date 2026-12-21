@@ -59,6 +59,10 @@ export class ProductRepository {
           include: {
             images: true,
             category: true,
+            mediaAssets: {
+              where: { status: 'VERIFIED', deletedAt: null },
+              orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }]
+            },
             combos: {
               where: { isActive: true },
               orderBy: [{ sortOrder: 'asc' }, { quantity: 'asc' }]
@@ -89,6 +93,10 @@ export class ProductRepository {
             orderBy: { createdAt: 'desc' }
           },
           images: true,
+          mediaAssets: {
+            where: { status: 'VERIFIED', deletedAt: null },
+            orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }]
+          },
           combos: {
             where: { isActive: true },
             orderBy: [{ sortOrder: 'asc' }, { quantity: 'asc' }]

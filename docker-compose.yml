@@ -1,72 +1,122 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:16-alpine
     container_name: medstore-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
-      POSTGRES_DB: medstore
-    ports:
-      - '5432:5432'
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_this_postgres_password}
+      POSTGRES_DB: ${POSTGRES_DB:-medstore}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks:
+      - medstore-net
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-medstore}']
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   redis:
     image: redis:7-alpine
     container_name: medstore-redis
     restart: unless-stopped
-    ports:
-      - '6379:6379'
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '256mb', '--maxmemory-policy', 'noeviction']
     volumes:
       - redisdata:/data
+    networks:
+      - medstore-net
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      target: migrator
+    container_name: medstore-migrate
+    restart: 'no'
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-change_this_postgres_password}@postgres:5432/${POSTGRES_DB:-medstore}?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - medstore-net
 
   api:
-    build: .
+    build:
+      context: .
+      target: runner
     container_name: medstore-api
     restart: unless-stopped
     ports:
-      - '5000:5000'
+      - '${API_BIND_IP:-0.0.0.0}:${PORT:-5000}:5000'
+    env_file:
+      - .env
     environment:
       NODE_ENV: production
       PORT: 5000
-      DATABASE_URL: postgresql://postgres:postgrespassword@postgres:5432/medstore?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-change_this_postgres_password}@postgres:5432/${POSTGRES_DB:-medstore}?schema=public
+      REDIS_URL: ''
       REDIS_HOST: redis
       REDIS_PORT: 6379
+    volumes:
+      - uploadsdata:/app/public/uploads
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    networks:
+      - medstore-net
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:5000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
+  # Optional background worker (disabled by default while notifications/email jobs are off; start with: docker compose --profile worker up -d)
   worker:
-    build: .
+    build:
+      context: .
+      target: runner
     container_name: medstore-worker
+    profiles: ['worker']
     restart: unless-stopped
-    command: ["node", "dist/worker.js"]
+    command: ['node', 'dist/worker.js']
+    env_file:
+      - .env
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://postgres:postgrespassword@postgres:5432/medstore?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-change_this_postgres_password}@postgres:5432/${POSTGRES_DB:-medstore}?schema=public
+      REDIS_URL: ''
       REDIS_HOST: redis
       REDIS_PORT: 6379
+    volumes:
+      - uploadsdata:/app/public/uploads
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    networks:
+      - medstore-net
+
+networks:
+  medstore-net:
+    driver: bridge
 
 volumes:
   pgdata:
   redisdata:
+  uploadsdata:
