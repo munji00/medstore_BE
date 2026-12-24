@@ -6,7 +6,13 @@ export class CartController {
   private service = new CartService();
 
   private getCartId(req: Request): string {
-    return (req as any).user?.id || (req.headers['x-session-id'] as string) || req.cookies?.cart_id || 'guest_default_cart';
+    return (
+      (req as any).user?.id ||
+      (req.headers['x-session-id'] as string) ||
+      (req.headers['x-cart-id'] as string) ||
+      req.cookies?.cart_id ||
+      'guest_default_cart'
+    );
   }
 
   get = async (req: Request, res: Response) => {

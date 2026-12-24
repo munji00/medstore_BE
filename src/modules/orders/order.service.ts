@@ -11,8 +11,8 @@ import { SmsEventType } from '../../infrastructure/sms/sms.types.js';
 export class OrderService {
   private repo = new OrderRepository();
 
-  async getOrders(userId?: string, status?: string) {
-    return this.repo.findAll({ userId, status });
+  async getOrders(userId?: string, status?: string, orderNumbers?: string[], allowAll = false) {
+    return this.repo.findAll({ userId, status, orderNumbers, allowAll });
   }
 
   async getOrder(idOrNumber: string): Promise<any> {

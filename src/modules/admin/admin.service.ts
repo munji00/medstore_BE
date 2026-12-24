@@ -89,6 +89,22 @@ async function ensurePrefixedWithProductId(
   return normalizedUrl;
 }
 
+function parseKeyBenefits(input: unknown): string[] {
+  const rawList = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+      ? input.split(',')
+      : [];
+  const unique = Array.from(
+    new Set(
+      rawList
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter((item) => item.length > 0)
+    )
+  );
+  return unique.slice(0, 3);
+}
+
 // Helper: Persist product and related images & coupons to PostgreSQL
 async function persistProductToPostgres(prod: Product) {
   try {
@@ -121,6 +137,7 @@ async function persistProductToPostgres(prod: Product) {
     }
 
     // 2. Upsert into products table
+    const normalizedKeyBenefits = parseKeyBenefits(prod.keyBenefits);
     await prisma.product.upsert({
       where: { id: prod.id },
       create: {
@@ -152,6 +169,7 @@ async function persistProductToPostgres(prod: Product) {
         bottomImages: Array.isArray(prod.bottomImages) ? prod.bottomImages.map((b: string) => toStoredMediaRef(b)).filter(Boolean) : [],
         description: prod.description || prod.name,
         uses: Array.isArray(prod.uses) && prod.uses.length > 0 ? prod.uses : [prod.shortBenefit || 'Supports general health'],
+        keyBenefits: normalizedKeyBenefits,
         directions: prod.directions || null,
         composition: prod.composition || null,
         sideEffects: prod.sideEffects || null,
@@ -182,6 +200,7 @@ async function persistProductToPostgres(prod: Product) {
         bottomImages: Array.isArray(prod.bottomImages) ? prod.bottomImages.map((b: string) => toStoredMediaRef(b)).filter(Boolean) : [],
         description: prod.description,
         uses: Array.isArray(prod.uses) ? prod.uses : [],
+        keyBenefits: normalizedKeyBenefits,
         directions: prod.directions,
         composition: prod.composition,
         sideEffects: prod.sideEffects,
@@ -663,6 +682,7 @@ export class AdminService {
       bottomImages: resolvedImages.bottomImages || [],
       description: body.description || body.name,
       uses: Array.isArray(body.uses) && body.uses.length > 0 ? body.uses : [body.shortBenefit || 'Supports daily immune and organ wellness'],
+      keyBenefits: parseKeyBenefits(body.keyBenefits ?? body.keyBenefitsText),
       directions: body.directions || '1 tablet twice daily with water after meals',
       composition: body.composition || 'Standard active herbal extracts',
       sideEffects: body.sideEffects || 'None noted under standard guidelines',
@@ -765,6 +785,10 @@ export class AdminService {
     const updatedProduct: Product = {
       ...existingProd,
       ...body,
+      keyBenefits:
+        body.keyBenefits !== undefined || body.keyBenefitsText !== undefined
+          ? parseKeyBenefits(body.keyBenefits ?? body.keyBenefitsText)
+          : parseKeyBenefits(existingProd.keyBenefits),
       mrp: mergedMrp,
       price: mergedPrice,
       discountPercent,
