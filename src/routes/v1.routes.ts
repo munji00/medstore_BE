@@ -43,6 +43,7 @@ router.use('/pricing', pricingRoutes);
 router.use('/cart', cartRoutes);
 router.use('/wishlist', wishlistRoutes);
 router.use('/addresses', addressRoutes);
+router.use('/me/addresses', addressRoutes);
 router.use('/shipping', shippingRoutes);
 router.use('/coupons', couponRoutes);
 router.use('/checkout', checkoutRoutes);

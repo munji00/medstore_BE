@@ -31,3 +31,18 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
     });
   }
 }
+
+export function optionalAuthMiddleware(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (token) {
+      try {
+        req.user = jwt.verify(token, ENV.JWT_SECRET) as any;
+      } catch {
+        // Ignore invalid/expired token on guest-accessible routes
+      }
+    }
+  }
+  next();
+}

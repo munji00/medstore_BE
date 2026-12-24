@@ -163,6 +163,7 @@ model Product {
   bottomImages    String[] @default([])
   description     String
   uses            String[] @default([])
+  keyBenefits     String[] @default([])
   directions      String?
   composition     String?
   sideEffects     String?

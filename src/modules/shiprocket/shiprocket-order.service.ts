@@ -461,6 +461,38 @@ export class ShiprocketOrderService {
           }).catch(() => {});
         }
 
+        // Persist delivery address into addresses table automatically for future profile/checkout reuse
+        if (
+          resolvedUserId &&
+          addressSnapshot.addressLine &&
+          addressSnapshot.addressLine !== 'Address provided at Shiprocket checkout' &&
+          addressSnapshot.pincode
+        ) {
+          const existingAddr = await tx.address.findFirst({
+            where: {
+              userId: resolvedUserId,
+              addressLine: addressSnapshot.addressLine,
+              pincode: addressSnapshot.pincode
+            }
+          }).catch(() => null);
+
+          if (!existingAddr) {
+            await tx.address.create({
+              data: {
+                userId: resolvedUserId,
+                fullName: addressSnapshot.fullName,
+                tag: 'Home',
+                phone: addressSnapshot.phone || phone,
+                addressLine: addressSnapshot.addressLine,
+                city: addressSnapshot.city || '',
+                state: addressSnapshot.state || '',
+                pincode: addressSnapshot.pincode,
+                isDefault: true
+              }
+            }).catch(() => {});
+          }
+        }
+
         return upserted;
       });
     } catch (dbErr: any) {

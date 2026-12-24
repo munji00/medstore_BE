@@ -1,8 +1,9 @@
 import { prisma } from '../../infrastructure/database/prisma.js';
 import { store } from '../../db/store.js';
+import { resolvePublicMediaUrl } from '../../infrastructure/storage/media-url.js';
 import { OrderDto } from './order.types.js';
 
-function mapDbOrderToDto(item: any): OrderDto {
+function mapDbOrderToDto(item: any, imageLookup?: Map<string, string>): OrderDto {
   const statusMap: Record<string, any> = {
     PENDING_PAYMENT: 'Pending payment',
     CONFIRMED: 'Confirmed',
@@ -46,7 +47,10 @@ function mapDbOrderToDto(item: any): OrderDto {
       price: it.price,
       mrp: it.mrp,
       quantity: it.quantity,
-      image: '/dummy-product.jpg',
+      image:
+        (it.comboId && imageLookup?.get(`combo:${it.comboId}`)) ||
+        imageLookup?.get(`product:${it.productId}`) ||
+        '/dummy-product.jpg',
       isReturnable: it.isReturnable
     })),
     subtotal: item.subtotal,
@@ -74,11 +78,67 @@ function mapDbOrderToDto(item: any): OrderDto {
   } as OrderDto;
 }
 
+async function buildOrderImageLookup(orders: any[]): Promise<Map<string, string>> {
+  const lookup = new Map<string, string>();
+  const productIds = Array.from(
+    new Set(
+      orders.flatMap((o) => (Array.isArray(o.items) ? o.items.map((it: any) => it.productId).filter(Boolean) : []))
+    )
+  );
+  const comboIds = Array.from(
+    new Set(
+      orders.flatMap((o) => (Array.isArray(o.items) ? o.items.map((it: any) => it.comboId).filter(Boolean) : []))
+    )
+  );
+
+  if (productIds.length === 0 && comboIds.length === 0) {
+    return lookup;
+  }
+
+  try {
+    const [products, combos] = await Promise.all([
+      productIds.length > 0
+        ? prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, primaryImage: true } })
+        : [],
+      comboIds.length > 0
+        ? prisma.productCombo.findMany({ where: { id: { in: comboIds } }, select: { id: true, image: true } })
+        : []
+    ]);
+    for (const p of products) {
+      if (p.primaryImage) lookup.set(`product:${p.id}`, resolvePublicMediaUrl(p.primaryImage));
+    }
+    for (const c of combos) {
+      if (c.image) lookup.set(`combo:${c.id}`, resolvePublicMediaUrl(c.image));
+    }
+  } catch {}
+
+  return lookup;
+}
+
 export class OrderRepository {
-  async findAll(filter?: any): Promise<OrderDto[]> {
+  async findAll(filter?: { userId?: string; orderNumbers?: string[]; status?: string; allowAll?: boolean }): Promise<OrderDto[]> {
+    const userId = filter?.userId;
+    const orderNumbers = Array.isArray(filter?.orderNumbers) ? filter.orderNumbers.filter(Boolean) : [];
+    const allowAll = Boolean(filter?.allowAll);
+
+    if (!allowAll && !userId && orderNumbers.length === 0) {
+      return [];
+    }
+
     try {
       const where: any = {};
-      if (filter?.userId) where.userId = filter.userId;
+      const identityClauses: any[] = [];
+      if (userId) identityClauses.push({ userId });
+      if (orderNumbers.length > 0) {
+        identityClauses.push({ orderNumber: { in: orderNumbers } });
+        identityClauses.push({ shiprocketOrderId: { in: orderNumbers } });
+      }
+      if (identityClauses.length === 1) {
+        Object.assign(where, identityClauses[0]);
+      } else if (identityClauses.length > 1) {
+        where.OR = identityClauses;
+      }
+
       if (filter?.status) {
         const enumKey = String(filter.status).toUpperCase().replace(/\s+/g, '_');
         where.status = enumKey;
@@ -88,15 +148,22 @@ export class OrderRepository {
         orderBy: { placedAt: 'desc' },
         include: { items: true }
       });
-      return items.map(mapDbOrderToDto);
+      const imageLookup = await buildOrderImageLookup(items);
+      return items.map((item) => mapDbOrderToDto(item, imageLookup));
     } catch {}
 
     let list = [...store.orders];
     if (filter?.status) {
       list = list.filter(o => o.status === filter.status);
     }
-    if (filter?.userId) {
-      list = list.filter(o => o.userId === filter.userId);
+    if (!allowAll) {
+      const orderNumSet = new Set(orderNumbers);
+      list = list.filter(
+        (o: any) =>
+          (userId && o.userId === userId) ||
+          orderNumSet.has(o.orderNumber) ||
+          (o.shiprocketOrderId && orderNumSet.has(o.shiprocketOrderId))
+      );
     }
     return list as any;
   }
@@ -114,7 +181,10 @@ export class OrderRepository {
         },
         include: { items: true }
       });
-      if (item) return mapDbOrderToDto(item);
+      if (item) {
+        const imageLookup = await buildOrderImageLookup([item]);
+        return mapDbOrderToDto(item, imageLookup);
+      }
     } catch {}
 
     return (

@@ -83,6 +83,7 @@ export const openApiComponents = {
         sku: { type: 'string' },
         name: { type: 'string' },
         shortBenefit: { type: 'string' },
+        keyBenefits: { type: 'array', maxItems: 3, items: { type: 'string' } },
         category: { type: 'string' },
         categoryId: { type: 'string' },
         dosageForm: { type: 'string' },

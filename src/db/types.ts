@@ -101,6 +101,7 @@ export interface Product {
   bottomImages?: string[];
   description: string;
   uses: string[];
+  keyBenefits?: string[];
   directions: string;
   composition: string;
   sideEffects: string;

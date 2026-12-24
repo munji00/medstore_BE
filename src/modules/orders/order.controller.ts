@@ -6,14 +6,31 @@ export class OrderController {
   private service = new OrderService();
 
   getAll = async (req: Request, res: Response) => {
-    const userId = req.query.all === 'true' ? undefined : ((req as any).user?.id || 'usr_1');
-    const status = req.query.status as string;
-    const orders = await this.service.getOrders(userId, status);
+    const authUser = (req as any).user;
+    const role = String(authUser?.role || '').toUpperCase();
+    const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN';
+    const allowAll = req.query.all === 'true' && isAdmin;
+    const userId = allowAll ? undefined : authUser?.id;
+
+    const rawOrderNumbers = typeof req.query.orderNumbers === 'string' ? req.query.orderNumbers : '';
+    const orderNumbers = rawOrderNumbers
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+
+    if (!allowAll && !userId && orderNumbers.length === 0) {
+      return ApiResponse.success(res, []);
+    }
+
+    const orders = await this.service.getOrders(userId, status, orderNumbers, allowAll);
     return ApiResponse.success(res, orders);
   };
 
   getOne = async (req: Request, res: Response) => {
-    const idOrNumber = String(req.params.idOrNumber);
+    const idOrNumber = String(req.params.idOrNumber || '').trim().replace(/^#/, '');
     const order = await this.service.getOrder(idOrNumber);
     return ApiResponse.success(res, order);
   };
