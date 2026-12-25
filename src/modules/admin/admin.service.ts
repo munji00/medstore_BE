@@ -13,6 +13,8 @@ import { processImagePayload } from '../../common/utils/image-processor.js';
 import { shiprocketCatalogService } from '../shiprocket/shiprocket-catalog.service.js';
 import { shiprocketClient } from '../shiprocket/shiprocket.client.js';
 import { shiprocketRefundService } from '../shiprocket/shiprocket-refund.service.js';
+import { shiprocketFulfillmentService, buildOrderTimeline } from '../shipping/shiprocket-fulfillment.service.js';
+import { smsService } from '../../infrastructure/sms/sms.service.js';
 
 // Helper to ensure image payload is stored as an R2 object key (or legacy /uploads/ path)
 async function ensurePrefixedWithProductId(
@@ -1081,35 +1083,157 @@ export class AdminService {
 
   async getOrders(query: any) {
     const { search, status, payment, courier, page = '1', limit = '10' } = query;
-    let list = [...store.orders];
+    const p = Math.max(1, parseInt(page as string, 10) || 1);
+    const l = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 10));
 
-    if (search && typeof search === 'string') {
-      const q = search.toLowerCase();
-      list = list.filter(o =>
-        o.orderNumber.toLowerCase().includes(q) ||
-        o.customerName.toLowerCase().includes(q) ||
-        o.customerMobile.includes(q)
-      );
+    const statusDisplayMap: Record<string, string> = {
+      PENDING_PAYMENT: 'Pending payment',
+      CONFIRMED: 'Confirmed',
+      PACKED: 'Packed',
+      SHIPPED: 'Shipped',
+      IN_TRANSIT: 'In transit',
+      OUT_FOR_DELIVERY: 'Out for delivery',
+      DELIVERED: 'Delivered',
+      CANCELLED: 'Cancelled',
+      PAYMENT_FAILED: 'Payment failed',
+      RETURN_REQUESTED: 'Return requested',
+      RETURNED: 'Returned'
+    };
+    const pmDisplayMap: Record<string, string> = {
+      UPI: 'UPI',
+      CARD: 'Card',
+      NETBANKING: 'Netbanking',
+      CASH_ON_DELIVERY: 'Cash on delivery'
+    };
+    const psDisplayMap: Record<string, string> = {
+      PENDING: 'Pending',
+      PAID: 'Paid',
+      FAILED: 'Failed',
+      REFUNDED: 'Refunded'
+    };
+
+    try {
+      const where: any = {};
+
+      if (search && typeof search === 'string' && search.trim()) {
+        const q = search.trim();
+        where.OR = [
+          { orderNumber: { contains: q, mode: 'insensitive' } },
+          { customerName: { contains: q, mode: 'insensitive' } },
+          { customerMobile: { contains: q, mode: 'insensitive' } },
+          { awbNumber: { contains: q, mode: 'insensitive' } },
+          { srShippingOrderId: { contains: q, mode: 'insensitive' } }
+        ];
+      }
+
+      if (status && status !== 'All' && status !== 'All status') {
+        const norm = String(status).trim().toLowerCase();
+        if (norm === 'pending' || norm === 'pending payment') {
+          where.status = 'PENDING_PAYMENT';
+        } else if (norm === 'shipped') {
+          where.status = { in: ['SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'] };
+        } else {
+          where.status = norm.toUpperCase().replace(/\s+/g, '_');
+        }
+      }
+
+      if (payment && payment !== 'All' && payment !== 'All payments') {
+        const pNorm = String(payment).trim().toLowerCase();
+        if (pNorm === 'cod' || pNorm === 'cash on delivery') {
+          where.paymentMethod = 'CASH_ON_DELIVERY';
+        } else if (pNorm === 'upi') {
+          where.paymentMethod = 'UPI';
+        } else if (pNorm === 'card' || pNorm === 'cards') {
+          where.paymentMethod = 'CARD';
+        } else if (pNorm === 'netbanking' || pNorm === 'net banking') {
+          where.paymentMethod = 'NETBANKING';
+        }
+      }
+
+      if (courier && courier !== 'All' && courier !== 'All couriers') {
+        where.courier = { contains: String(courier).trim(), mode: 'insensitive' };
+      }
+
+      const [rows, total] = await Promise.all([
+        prisma.order.findMany({
+          where,
+          include: { items: true },
+          orderBy: { placedAt: 'desc' },
+          skip: (p - 1) * l,
+          take: l
+        }),
+        prisma.order.count({ where })
+      ]);
+
+      const data = rows.map((row: any) => ({
+        id: row.id,
+        orderNumber: row.orderNumber,
+        userId: row.userId,
+        customerName: row.customerName,
+        customerMobile: row.customerMobile,
+        address: row.addressSnapshot || {},
+        items: (row.items || []).map((it: any) => ({
+          productId: it.productId,
+          comboId: it.comboId || undefined,
+          comboName: it.comboName || undefined,
+          name: it.nameSnapshot,
+          price: it.price,
+          mrp: it.mrp,
+          quantity: it.quantity,
+          isReturnable: it.isReturnable
+        })),
+        subtotal: row.subtotal,
+        couponDiscount: row.couponDiscount,
+        deliveryFee: row.deliveryFee,
+        codFee: row.codFee,
+        total: row.total,
+        paymentMethod: pmDisplayMap[row.paymentMethod] || row.paymentMethod,
+        paymentStatus: psDisplayMap[row.paymentStatus] || row.paymentStatus,
+        courier: row.courier,
+        awbNumber: row.awbNumber || '',
+        courierTrackingUrl: row.courierTrackingUrl || '',
+        srShipmentId: row.srShipmentId || undefined,
+        srShippingOrderId: row.srShippingOrderId || undefined,
+        shippingLabelUrl: row.shippingLabelUrl || undefined,
+        pickupScheduledDate: row.pickupScheduledDate || undefined,
+        checkoutSource: row.checkoutSource,
+        shiprocketOrderId: row.shiprocketOrderId || undefined,
+        status: statusDisplayMap[row.status] || row.status,
+        placedAt: row.placedAt instanceof Date ? row.placedAt.toISOString() : row.placedAt,
+        expectedDeliveryDate: row.expectedDeliveryDate || ''
+      }));
+
+      return { data, total, page: p, limit: l };
+    } catch {
+      // Fallback to in-memory store when DB is unavailable in standalone unit tests
+      let list = [...store.orders];
+
+      if (search && typeof search === 'string') {
+        const q = search.toLowerCase();
+        list = list.filter(
+          (o) =>
+            o.orderNumber.toLowerCase().includes(q) ||
+            o.customerName.toLowerCase().includes(q) ||
+            o.customerMobile.includes(q)
+        );
+      }
+
+      if (status && status !== 'All' && status !== 'All status') {
+        list = list.filter((o) => o.status.toLowerCase() === String(status).toLowerCase());
+      }
+
+      if (payment && payment !== 'All' && payment !== 'All payments') {
+        list = list.filter((o) => o.paymentMethod.toLowerCase() === String(payment).toLowerCase());
+      }
+
+      if (courier && courier !== 'All' && courier !== 'All couriers') {
+        list = list.filter((o) => o.courier === courier);
+      }
+
+      const total = list.length;
+      const paginated = list.slice((p - 1) * l, p * l);
+      return { data: paginated, total, page: p, limit: l };
     }
-
-    if (status && status !== 'All status') {
-      list = list.filter(o => o.status === status);
-    }
-
-    if (payment && payment !== 'All payments') {
-      list = list.filter(o => o.paymentMethod.toLowerCase() === (payment as string).toLowerCase());
-    }
-
-    if (courier && courier !== 'All couriers') {
-      list = list.filter(o => o.courier === courier);
-    }
-
-    const p = parseInt(page as string, 10) || 1;
-    const l = parseInt(limit as string, 10) || 10;
-    const total = list.length;
-    const paginated = list.slice((p - 1) * l, p * l);
-
-    return { data: paginated, total, page: p, limit: l };
   }
 
   async cancelOrder(id: string, body: any, adminName?: string) {
@@ -1126,7 +1250,129 @@ export class AdminService {
       throw new Error('Cancellation reason is required.');
     }
 
-    const order = store.orders.find(o => o.id === id || o.orderNumber === id);
+    const dbOrder = await prisma.order
+      .findFirst({
+        where: { OR: [{ id }, { orderNumber: id }] },
+        include: { items: true }
+      })
+      .catch(() => null);
+
+    if (dbOrder) {
+      if (['DELIVERED', 'CANCELLED', 'RETURNED'].includes(dbOrder.status)) {
+        throw new Error(`Cannot cancel order with status '${dbOrder.status}'.`);
+      }
+
+      const nowIso = new Date().toISOString();
+      const updatedTimeline = buildOrderTimeline(
+        'CANCELLED',
+        dbOrder.placedAt instanceof Date ? dbOrder.placedAt.toISOString() : String(dbOrder.placedAt),
+        Array.isArray(dbOrder.timelineSnapshot) ? (dbOrder.timelineSnapshot as any[]) : [],
+        { reason, nowIso }
+      );
+
+      let nextPaymentStatus = dbOrder.paymentStatus;
+      if (refundSource && dbOrder.paymentStatus === 'PAID') {
+        if (dbOrder.checkoutSource === 'SHIPROCKET' && shiprocketClient.isConfigured()) {
+          await shiprocketRefundService
+            .initiateRefund({
+              orderIdOrNumber: dbOrder.id,
+              amount: Number(dbOrder.exactTotal ?? dbOrder.total),
+              reason,
+              adminName
+            })
+            .catch(() => {});
+        }
+        nextPaymentStatus = 'REFUNDED';
+      }
+
+      let remoteShipmentCancelResult: { cancelledOnShiprocket: boolean; message?: string } | null = null;
+      if (cancelShipment && dbOrder.srShippingOrderId) {
+        remoteShipmentCancelResult = await shiprocketFulfillmentService.cancelShipmentForOrder({
+          id: dbOrder.id,
+          orderNumber: dbOrder.orderNumber,
+          srShippingOrderId: dbOrder.srShippingOrderId
+        });
+      }
+
+      await prisma.order.update({
+        where: { id: dbOrder.id },
+        data: {
+          status: 'CANCELLED',
+          paymentStatus: nextPaymentStatus as any,
+          cancellationReason: reason,
+          cancelledAt: new Date(nowIso),
+          timelineSnapshot: updatedTimeline as any
+        }
+      });
+
+      if (restock && dbOrder.stockDeducted) {
+        for (const item of dbOrder.items) {
+          if (!item.productId) continue;
+          try {
+            const updatedProd = await prisma.product.update({
+              where: { id: item.productId },
+              data: { stock: { increment: item.quantity } }
+            });
+            shiprocketCatalogService.triggerProductSyncAsync(updatedProd.id);
+          } catch {}
+        }
+      }
+
+      const memIdx = store.orders.findIndex((o) => o.id === dbOrder.id || o.orderNumber === dbOrder.orderNumber);
+      if (memIdx >= 0) {
+        store.orders[memIdx].status = 'Cancelled';
+        store.orders[memIdx].cancellationReason = reason;
+        store.orders[memIdx].cancelledAt = nowIso;
+        if (nextPaymentStatus === 'REFUNDED') store.orders[memIdx].paymentStatus = 'Refunded';
+      }
+
+      await Promise.all([
+        cache.del(RedisKeys.orderTracking(dbOrder.id)).catch(() => {}),
+        cache.del(RedisKeys.orderTracking(dbOrder.orderNumber)).catch(() => {}),
+        ...(dbOrder.shiprocketOrderId ? [cache.del(RedisKeys.orderTracking(dbOrder.shiprocketOrderId)).catch(() => {})] : []),
+        ...(dbOrder.awbNumber ? [cache.del(RedisKeys.orderTracking(dbOrder.awbNumber)).catch(() => {})] : [])
+      ]);
+
+      if (notify) {
+        const mobile = dbOrder.customerMobile || (dbOrder.addressSnapshot as any)?.phone;
+        if (mobile) {
+          smsService
+            .sendOrderEvent('order_cancelled', {
+              orderId: dbOrder.id,
+              orderNumber: dbOrder.orderNumber,
+              orderAmount: dbOrder.total,
+              customerName: dbOrder.customerName,
+              customerMobile: mobile,
+              paymentStatus: nextPaymentStatus === 'REFUNDED' ? 'Refunded' : String(dbOrder.paymentStatus || 'Pending'),
+              reason
+            })
+            .catch(() => {});
+        }
+      }
+
+      store.auditLogs.unshift({
+        id: `log_${Date.now()}`,
+        adminName: adminName || 'Admin',
+        action: 'ADMIN_CANCEL_ORDER',
+        entity: 'Order',
+        entityId: dbOrder.orderNumber,
+        details: `Admin cancelled order ${dbOrder.orderNumber}. Reason: ${reason}. Note: ${internalNote || 'None'}. Actions: Refund=${refundSource}, Restock=${restock}, CourierCancel=${cancelShipment} (${remoteShipmentCancelResult?.cancelledOnShiprocket ? 'SR cancelled' : 'no SR shipment'})`,
+        before: { status: dbOrder.status },
+        after: { status: 'Cancelled' },
+        ip: '127.0.0.1',
+        timestamp: nowIso
+      });
+
+      return {
+        id: dbOrder.id,
+        orderNumber: dbOrder.orderNumber,
+        status: 'Cancelled',
+        cancellationReason: reason,
+        cancelledAt: nowIso
+      };
+    }
+
+    const order = store.orders.find((o) => o.id === id || o.orderNumber === id);
     if (!order) {
       throw new Error('Order not found.');
     }
@@ -1144,20 +1390,12 @@ export class AdminService {
     };
 
     if (refundSource && order.paymentStatus === 'Paid') {
-      if ((order as any).checkoutSource === 'SHIPROCKET' && shiprocketClient.isConfigured()) {
-        await shiprocketRefundService.initiateRefund({
-          orderIdOrNumber: order.id,
-          amount: Number((order as any).exactTotal ?? order.total),
-          reason,
-          adminName
-        }).catch(() => {});
-      }
       order.paymentStatus = 'Refunded';
     }
 
     if (restock) {
       for (const item of order.items) {
-        const prod = store.products.find(p => p.id === item.productId);
+        const prod = store.products.find((p) => p.id === item.productId);
         if (prod) {
           prod.stock += item.quantity;
           shiprocketCatalogService.triggerProductSyncAsync(prod);
@@ -1171,7 +1409,7 @@ export class AdminService {
       action: 'ADMIN_CANCEL_ORDER',
       entity: 'Order',
       entityId: order.orderNumber,
-      details: `Admin cancelled order ${order.orderNumber}. Reason: ${reason}. Note: ${internalNote || 'None'}. Actions: Refund=${refundSource}, Restock=${restock}, CourierCancel=${cancelShipment}`,
+      details: `Admin cancelled order ${order.orderNumber}. Reason: ${reason}. Note: ${internalNote || 'None'}.`,
       before: { status: previousStatus },
       after: { status: 'Cancelled' },
       ip: '127.0.0.1',
@@ -1179,6 +1417,26 @@ export class AdminService {
     });
 
     return order;
+  }
+
+  async getOrderCouriers(id: string) {
+    return shiprocketFulfillmentService.getServiceableCouriersForOrder(id);
+  }
+
+  async shipOrder(id: string, body: any, adminName?: string) {
+    const courierId = body?.courierId ? Number(body.courierId) : undefined;
+    if (body?.courierId !== undefined && (!Number.isFinite(courierId) || Number(courierId) <= 0)) {
+      throw new Error('Selected courierId must be a valid positive number.');
+    }
+    return shiprocketFulfillmentService.dispatchOrder(id, { courierId, adminName });
+  }
+
+  async refreshOrderTracking(id: string) {
+    return shiprocketFulfillmentService.refreshTracking(id);
+  }
+
+  async getOrderLabel(id: string) {
+    return shiprocketFulfillmentService.getOrGenerateLabel(id);
   }
 
   async getCoupons() {

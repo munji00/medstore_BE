@@ -34,9 +34,13 @@ router.patch('/products/:id/rating', controller.updateRating);
 router.get('/products/export-csv', controller.exportCsv);
 router.post('/products/import-csv', controller.importCsv);
 
-// Orders
-router.get('/orders', controller.getOrders);
-router.post('/orders/:id/cancel', controller.cancelOrder);
+// Orders (authenticated admin only)
+router.get('/orders', requireAdminAuth, controller.getOrders);
+router.post('/orders/:id/cancel', requireAdminAuth, controller.cancelOrder);
+router.get('/orders/:id/couriers', requireAdminAuth, controller.getOrderCouriers);
+router.post('/orders/:id/ship', requireAdminAuth, controller.shipOrder);
+router.post('/orders/:id/tracking/refresh', requireAdminAuth, controller.refreshOrderTracking);
+router.get('/orders/:id/label', requireAdminAuth, controller.getOrderLabel);
 
 // Coupons
 router.get('/coupons', controller.getCoupons);

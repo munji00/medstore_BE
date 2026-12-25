@@ -184,6 +184,57 @@ export class AdminController {
     }
   };
 
+  getOrderCouriers = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const data = await this.service.getOrderCouriers(id);
+      return res.json({ success: true, data });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  shipOrder = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const adminName = (req as any).user?.name || 'Admin';
+      const result = await this.service.shipOrder(id, req.body || {}, adminName);
+      return res.json({
+        success: true,
+        message: result.awbNumber
+          ? `Shipment created with AWB ${result.awbNumber}`
+          : `Shiprocket order ${result.srShippingOrderId} created (AWB pending).`,
+        data: result
+      });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  refreshOrderTracking = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const result = await this.service.refreshOrderTracking(id);
+      return res.json({
+        success: true,
+        message: result.message || 'Tracking refreshed.',
+        data: result
+      });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  getOrderLabel = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const result = await this.service.getOrderLabel(id);
+      return res.json({ success: true, data: result });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
   getCoupons = async (_req: Request, res: Response) => {
     try {
       const coupons = await this.service.getCoupons();

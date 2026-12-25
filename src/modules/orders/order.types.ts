@@ -28,6 +28,11 @@ export interface OrderDto {
   courier: string;
   awbNumber: string;
   courierTrackingUrl: string;
+  srShipmentId?: string;
+  srShippingOrderId?: string;
+  shippingLabelUrl?: string;
+  pickupScheduledDate?: string;
+  trackingScans?: Array<{ date: string; status: string; activity: string; location: string }>;
   status: OrderStatus;
   placedAt: string;
   expectedDeliveryDate: string;
