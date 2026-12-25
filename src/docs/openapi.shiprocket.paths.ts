@@ -313,5 +313,15 @@ export const shiprocketOpenApiPaths = {
         '400': { description: 'Missing from/to dates' }
       }
     }
+  },
+  '/webhooks/courier-tracking': {
+    post: {
+      tags: ['Shiprocket Webhooks'],
+      summary: 'Courier tracking scan webhook receiver (secured by x-api-key)',
+      responses: {
+        '200': { description: 'Webhook acknowledged immediately' },
+        '401': { description: 'Invalid or missing x-api-key header' }
+      }
+    }
   }
 };

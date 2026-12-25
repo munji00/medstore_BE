@@ -97,8 +97,6 @@ export const openApiComponents = {
         reviewCount: { type: 'integer' },
         stock: { type: 'integer' },
         isRxRequired: { type: 'boolean' },
-        isReturnable: { type: 'boolean' },
-        returnDays: { type: 'integer' },
         status: { type: 'string', enum: ['Published', 'Draft', 'Hidden'] },
         primaryImage: { type: 'string' },
         secondaryImage: { type: 'string' },
@@ -155,23 +153,6 @@ export const openApiComponents = {
         state: { type: 'string', example: 'Karnataka' },
         pincode: { type: 'string', example: '560001' },
         isDefault: { type: 'boolean', default: true }
-      }
-    },
-    CouponCreateBody: {
-      type: 'object',
-      required: ['code', 'type', 'value'],
-      properties: {
-        code: { type: 'string', example: 'WELCOME50' },
-        type: { type: 'string', enum: ['percentage', 'flat', 'free_delivery'] },
-        value: { type: 'number', example: 50 },
-        maxDiscount: { type: 'number', nullable: true },
-        minOrder: { type: 'number', default: 0 },
-        scope: { type: 'string', enum: ['all', 'category', 'products'], default: 'all' },
-        startsAt: { type: 'string', format: 'date-time' },
-        endsAt: { type: 'string', format: 'date-time' },
-        usageLimit: { type: 'integer', default: 100 },
-        perUserLimit: { type: 'integer', default: 1 },
-        isActive: { type: 'boolean', default: true }
       }
     },
     ShiprocketCatalogVariant: {

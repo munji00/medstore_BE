@@ -182,35 +182,17 @@ export const adminOpenApiPaths = {
       responses: { '200': { description: 'Order cancelled' } }
     }
   },
-  '/api/v1/admin/returns': {
-    get: { tags: ['Admin Orders & Returns'], summary: 'List return requests in admin', security: [{ BearerAuth: [] }], responses: { '200': { description: 'Returns list' } } }
+  '/api/v1/admin/orders/{id}/couriers': {
+    get: { tags: ['Admin Orders'], summary: 'List serviceable couriers for an order', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Serviceable couriers' } } }
   },
-  '/api/v1/admin/returns/{id}/approve': {
-    post: {
-      tags: ['Admin Orders & Returns'],
-      summary: 'Approve return request',
-      security: [{ BearerAuth: [] }],
-      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-      responses: { '200': { description: 'Return approved' } }
-    }
+  '/api/v1/admin/orders/{id}/ship': {
+    post: { tags: ['Admin Orders'], summary: 'Create Shiprocket shipment and assign courier AWB', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Shipment created' } } }
   },
-  '/api/v1/admin/returns/{id}/reject': {
-    post: {
-      tags: ['Admin Orders & Returns'],
-      summary: 'Reject return request',
-      security: [{ BearerAuth: [] }],
-      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-      requestBody: { required: false, content: { 'application/json': { schema: { type: 'object', properties: { reason: { type: 'string' } } } } } },
-      responses: { '200': { description: 'Return rejected' } }
-    }
+  '/api/v1/admin/orders/{id}/tracking/refresh': {
+    post: { tags: ['Admin Orders'], summary: 'Sync live courier tracking for order', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Tracking refreshed' } } }
   },
-  '/api/v1/admin/coupons': {
-    get: { tags: ['Admin Marketing'], summary: 'List coupons', security: [{ BearerAuth: [] }], responses: { '200': { description: 'Coupons list' } } },
-    post: { tags: ['Admin Marketing'], summary: 'Create coupon', security: [{ BearerAuth: [] }], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/CouponCreateBody' } } } }, responses: { '201': { description: 'Coupon created' } } }
-  },
-  '/api/v1/admin/coupons/{id}': {
-    put: { tags: ['Admin Marketing'], summary: 'Update coupon', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/CouponCreateBody' } } } }, responses: { '200': { description: 'Coupon updated' } } },
-    delete: { tags: ['Admin Marketing'], summary: 'Soft-delete coupon', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Coupon deleted' } } }
+  '/api/v1/admin/orders/{id}/label': {
+    get: { tags: ['Admin Orders'], summary: 'Get or generate shipping label PDF URL', security: [{ BearerAuth: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { '200': { description: 'Shipping label URL' } } }
   },
   '/api/v1/admin/banners': {
     get: { tags: ['Admin Marketing'], summary: 'List banners', security: [{ BearerAuth: [] }], responses: { '200': { description: 'Banners list' } } },

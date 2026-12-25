@@ -7,7 +7,7 @@ import { mediaService } from '../media/media.service.js';
 import { cache } from '../../infrastructure/redis/cache.js';
 import { RedisKeys } from '../../infrastructure/redis/keys.js';
 import { store } from '../../db/store.js';
-import { Product, Coupon, AuditLog, OrderStatus } from '../../db/types.js';
+import { Product, AuditLog, OrderStatus } from '../../db/types.js';
 import { AdminSettingsDto } from './admin.types.js';
 import { processImagePayload } from '../../common/utils/image-processor.js';
 import { shiprocketCatalogService } from '../shiprocket/shiprocket-catalog.service.js';
@@ -160,8 +160,8 @@ async function persistProductToPostgres(prod: Product) {
         reviewCount: prod.reviewCount !== undefined && prod.reviewCount !== null ? Number(prod.reviewCount) : 0,
         stock: Number(prod.stock) || 50,
         isRxRequired: !!prod.isRxRequired,
-        isReturnable: prod.isReturnable !== undefined ? !!prod.isReturnable : true,
-        returnDays: Number(prod.returnDays) || 7,
+        isReturnable: false,
+        returnDays: 0,
         status: prod.status || 'Published',
         primaryImage: toStoredMediaRef(prod.primaryImage || '/dummy-product.jpg'),
         secondaryImage: toStoredMediaRef(prod.secondaryImage || prod.primaryImage || '/dummy-product.jpg'),
@@ -193,8 +193,8 @@ async function persistProductToPostgres(prod: Product) {
         discountPercent: Number(prod.discountPercent) || 0,
         stock: Number(prod.stock) || 0,
         isRxRequired: !!prod.isRxRequired,
-        isReturnable: prod.isReturnable !== undefined ? !!prod.isReturnable : true,
-        returnDays: Number(prod.returnDays) || 7,
+        isReturnable: false,
+        returnDays: 0,
         status: prod.status,
         primaryImage: toStoredMediaRef(prod.primaryImage),
         secondaryImage: toStoredMediaRef(prod.secondaryImage),
@@ -210,15 +210,6 @@ async function persistProductToPostgres(prod: Product) {
         storage: prod.storage
       }
     });
-
-    // Update attachedCouponIds directly in PostgreSQL column
-    if (Array.isArray(prod.attachedCouponIds) && prod.attachedCouponIds.length > 0) {
-      await (prisma as any).$executeRawUnsafe(
-        'UPDATE "products" SET "attachedCouponIds" = $1 WHERE "id" = $2',
-        prod.attachedCouponIds,
-        prod.id
-      ).catch(() => { });
-    }
 
     // 3. Sync product_images table
     await prisma.productImage.deleteMany({ where: { productId: prod.id } }).catch(() => { });
@@ -276,23 +267,6 @@ async function persistProductToPostgres(prod: Product) {
       ...(Array.isArray(prod.bottomImages) ? prod.bottomImages : [])
     ].filter((u): u is string => typeof u === 'string' && u.length > 0);
     await mediaService.linkVerifiedAssetsToResource('PRODUCT', prod.id, allProductMediaRefs).catch(() => { });
-
-    // 4. Sync product_coupons table
-    if (Array.isArray(prod.attachedCouponIds) && prod.attachedCouponIds.length > 0) {
-      await prisma.productCoupon.deleteMany({ where: { productId: prod.id } }).catch(() => { });
-      for (const couponIdOrCode of prod.attachedCouponIds) {
-        const c = await prisma.coupon.findFirst({
-          where: { OR: [{ id: couponIdOrCode }, { code: couponIdOrCode }] }
-        });
-        if (c) {
-          await prisma.productCoupon.upsert({
-            where: { productId_couponId: { productId: prod.id, couponId: c.id } },
-            create: { productId: prod.id, couponId: c.id },
-            update: {}
-          }).catch(() => { });
-        }
-      }
-    }
     console.log(`✓ Product persisted in PostgreSQL: ${prod.name} (${prod.id})`);
   } catch (dbErr: any) {
     console.error('Database persistence error:', dbErr.message);
@@ -437,24 +411,20 @@ export class AdminService {
 
     let orders: any[] = [];
     let customerCount = 0;
-    let returnCount = 0;
     let checkoutSessionsCount = 0;
     let dbCategories: any[] = [];
     let dbProducts: any[] = [];
-    let dbCoupons: any[] = [];
 
     try {
-      [orders, customerCount, returnCount, checkoutSessionsCount, dbCategories, dbProducts, dbCoupons] = await Promise.all([
+      [orders, customerCount, checkoutSessionsCount, dbCategories, dbProducts] = await Promise.all([
         prisma.order.findMany({
           where: orderWhere,
           include: { items: true }
         }),
         prisma.user.count({ where: { role: 'CUSTOMER' } }),
-        prisma.returnRequest.count(sinceDate ? { where: { createdAt: { gte: sinceDate } } } : undefined),
         prisma.shiprocketCheckoutSession.count(sinceDate ? { where: { createdAt: { gte: sinceDate } } } : undefined),
         prisma.category.findMany({ include: { products: { select: { id: true } } } }),
-        prisma.product.findMany({ select: { id: true, name: true, categoryId: true, price: true, rating: true } }),
-        prisma.coupon.findMany({ where: { isDeleted: false } })
+        prisma.product.findMany({ select: { id: true, name: true, categoryId: true, price: true, rating: true } })
       ]);
     } catch {
       orders = [];
@@ -484,7 +454,6 @@ export class AdminService {
 
     const cancelledCount = orders.filter(o => o.status === 'CANCELLED').length;
     const cancellationRate = ordersCount > 0 ? Number(((cancelledCount / ordersCount) * 100).toFixed(1)) : 0;
-    const returnRate = ordersCount > 0 ? Number(((returnCount / ordersCount) * 100).toFixed(1)) : 0;
     const checkoutStarts = Math.max(checkoutSessionsCount, ordersCount);
     const conversionRate = checkoutStarts > 0 ? Number(((paidOrders.length / checkoutStarts) * 100).toFixed(1)) : 0;
 
@@ -520,7 +489,6 @@ export class AdminService {
 
     const deliveredCount = orders.filter(o => o.status === 'DELIVERED').length;
     const inTransitCount = orders.filter(o => ['SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(o.status)).length;
-    const returnedCount = orders.filter(o => ['RETURN_REQUESTED', 'RETURNED'].includes(o.status)).length;
 
     const overview = {
       revenue: { amount: revenue, change: '0%', isPositive: true },
@@ -529,8 +497,7 @@ export class AdminService {
       conversionRate: { rate: conversionRate, change: '0%', isPositive: true },
       newCustomers: { count: newCustomers, change: '0%', isPositive: true },
       repeatCustomers: { count: repeatCustomers, change: '0%', isPositive: true },
-      cancellations: { rate: cancellationRate, change: '0%', isPositive: cancellationRate === 0 },
-      returns: { rate: returnRate, change: '0%', isPositive: returnRate === 0 }
+      cancellations: { rate: cancellationRate, change: '0%', isPositive: cancellationRate === 0 }
     };
 
     const funnelBase = Math.max(checkoutStarts, 1);
@@ -543,8 +510,7 @@ export class AdminService {
         conversionRate: overview.conversionRate,
         newCustomers: overview.newCustomers,
         repeatCustomers: overview.repeatCustomers,
-        cancellationRate: overview.cancellations,
-        returnRate: overview.returns
+        cancellationRate: overview.cancellations
       },
       chartData: [],
       funnel: [
@@ -561,16 +527,10 @@ export class AdminService {
       ordersByStatus: [
         { status: 'Delivered', count: deliveredCount, percentage: pct(deliveredCount) },
         { status: 'In transit', count: inTransitCount, percentage: pct(inTransitCount) },
-        { status: 'Cancelled', count: cancelledCount, percentage: pct(cancelledCount) },
-        { status: 'Returned', count: returnedCount, percentage: pct(returnedCount) }
+        { status: 'Cancelled', count: cancelledCount, percentage: pct(cancelledCount) }
       ],
       topProducts: [],
-      courierPerformance: [],
-      couponPerformance: dbCoupons.map(c => ({
-        code: c.code,
-        uses: c.usedCount || 0,
-        discountGiven: 0
-      }))
+      courierPerformance: []
     };
   }
 
@@ -675,8 +635,8 @@ export class AdminService {
       reviewCount: 0,
       stock: Number(body.stock) || 50,
       isRxRequired: !!body.isRxRequired,
-      isReturnable: body.isReturnable !== undefined ? !!body.isReturnable : true,
-      returnDays: Number(body.returnDays) || 7,
+      isReturnable: false,
+      returnDays: 0,
       status: body.status || 'Published',
       primaryImage: resolvedImages.primaryImage,
       secondaryImage: resolvedImages.secondaryImage,
@@ -690,7 +650,6 @@ export class AdminService {
       sideEffects: body.sideEffects || 'None noted under standard guidelines',
       warnings: body.warnings || 'Keep out of reach of children',
       storage: body.storage || 'Store in cool dry place away from moisture',
-      attachedCouponIds: Array.isArray(body.attachedCouponIds) ? body.attachedCouponIds : [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
@@ -706,17 +665,7 @@ export class AdminService {
       bottomImages: (newProduct.bottomImages || []).map((b) => resolvePublicMediaUrl(b))
     };
 
-    // 2. Sync attached coupons in store
-    if (Array.isArray(body.attachedCouponIds) && body.attachedCouponIds.length > 0) {
-      store.coupons.forEach(c => {
-        if (body.attachedCouponIds.includes(c.id) || body.attachedCouponIds.includes(c.code)) {
-          if (!c.productIds) c.productIds = [];
-          if (!c.productIds.includes(newProduct.id)) c.productIds.push(newProduct.id);
-        }
-      });
-    }
-
-    // 3. Keep in-memory store synchronized
+    // 2. Keep in-memory store synchronized
     store.products.unshift(newProduct);
 
     // Invalidate product & category caches
@@ -830,19 +779,7 @@ export class AdminService {
       }
     }
 
-    // 2. Sync attached coupons
-    if (Array.isArray(body.attachedCouponIds)) {
-      store.coupons.forEach(c => {
-        if (body.attachedCouponIds.includes(c.id) || body.attachedCouponIds.includes(c.code)) {
-          if (!c.productIds) c.productIds = [];
-          if (!c.productIds.includes(id)) c.productIds.push(id);
-        } else if (c.productIds) {
-          c.productIds = c.productIds.filter(pid => pid !== id);
-        }
-      });
-    }
-
-    // 3. Sync store
+    // 2. Sync store
     if (storeProd) {
       Object.assign(storeProd, updatedProduct);
     } else {
@@ -1437,121 +1374,6 @@ export class AdminService {
 
   async getOrderLabel(id: string) {
     return shiprocketFulfillmentService.getOrGenerateLabel(id);
-  }
-
-  async getCoupons() {
-    return store.coupons.filter(c => !c.isDeleted);
-  }
-
-  async createCoupon(body: any, adminName?: string) {
-    if (!body.code || !body.type || !body.value) {
-      throw new Error('Code, type, and value are required.');
-    }
-
-    const newCoupon: Coupon = {
-      id: `cpn_${Date.now()}`,
-      code: body.code.toUpperCase().trim(),
-      type: body.type,
-      value: Number(body.value),
-      maxDiscount: body.maxDiscount ? Number(body.maxDiscount) : undefined,
-      minOrder: Number(body.minOrder) || 0,
-      scope: body.scope || 'all',
-      categoryIds: body.categoryIds || [],
-      productIds: body.productIds || [],
-      startsAt: body.startsAt || new Date().toISOString(),
-      endsAt: body.endsAt || '2027-12-31T23:59:59Z',
-      usageLimit: Number(body.usageLimit) || 1000,
-      usedCount: 0,
-      perUserLimit: Number(body.perUserLimit) || 1,
-      isActive: true
-    };
-
-    store.coupons.push(newCoupon);
-
-    store.auditLogs.unshift({
-      id: `log_${Date.now()}`,
-      adminName: adminName || 'Admin',
-      action: 'COUPON_CREATED',
-      entity: 'Coupon',
-      entityId: newCoupon.code,
-      details: `Created coupon ${newCoupon.code}`,
-      after: newCoupon,
-      ip: '127.0.0.1',
-      timestamp: new Date().toISOString()
-    });
-
-    return newCoupon;
-  }
-
-  async updateCoupon(id: string, body: any) {
-    const coupon = store.coupons.find(c => c.id === id);
-    if (!coupon) {
-      throw new Error('Coupon not found.');
-    }
-
-    Object.assign(coupon, body);
-    return coupon;
-  }
-
-  async deleteCoupon(id: string) {
-    const coupon = store.coupons.find(c => c.id === id);
-    if (!coupon) {
-      throw new Error('Coupon not found.');
-    }
-
-    coupon.isDeleted = true;
-    coupon.isActive = false;
-  }
-
-  async getReturns() {
-    return store.returnRequests;
-  }
-
-  async approveReturn(id: string, adminName?: string) {
-    const ret = store.returnRequests.find(r => r.id === id);
-    if (!ret) {
-      throw new Error('Return request not found.');
-    }
-
-    ret.status = 'Approved';
-    ret.updatedAt = new Date().toISOString();
-
-    store.auditLogs.unshift({
-      id: `log_${Date.now()}`,
-      adminName: adminName || 'Admin',
-      action: 'RETURN_APPROVED',
-      entity: 'ReturnRequest',
-      entityId: ret.id,
-      details: `Approved return for order ${ret.orderNumber}. Reverse pickup scheduled.`,
-      ip: '127.0.0.1',
-      timestamp: new Date().toISOString()
-    });
-
-    return ret;
-  }
-
-  async rejectReturn(id: string, reason?: string, adminName?: string) {
-    const ret = store.returnRequests.find(r => r.id === id);
-    if (!ret) {
-      throw new Error('Return request not found.');
-    }
-
-    ret.status = 'Rejected';
-    ret.adminReason = reason || 'Not compliant with return guidelines';
-    ret.updatedAt = new Date().toISOString();
-
-    store.auditLogs.unshift({
-      id: `log_${Date.now()}`,
-      adminName: adminName || 'Admin',
-      action: 'RETURN_REJECTED',
-      entity: 'ReturnRequest',
-      entityId: ret.id,
-      details: `Rejected return for order ${ret.orderNumber}. Reason: ${ret.adminReason}`,
-      ip: '127.0.0.1',
-      timestamp: new Date().toISOString()
-    });
-
-    return ret;
   }
 
   async uploadFile(data: string, fileName = 'product.jpg', mimeType = 'image/jpeg', prefix?: string, folder: string = 'products') {

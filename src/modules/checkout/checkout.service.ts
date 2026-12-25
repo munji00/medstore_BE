@@ -48,7 +48,7 @@ export class CheckoutService {
         mrp: item.mrp ?? item.product.mrp,
         quantity: item.quantity,
         image: item.image ?? item.product.primaryImage,
-        isReturnable: item.product.isReturnable,
+        isReturnable: false,
         comboId: item.comboId,
         comboName: item.comboName
       })),

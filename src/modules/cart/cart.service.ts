@@ -65,25 +65,13 @@ export class CartService {
       }
     }
 
-    let couponDiscount = 0;
-    if (cart.couponCode) {
-      const coupon = store.coupons.find(c => c.code.toUpperCase() === cart.couponCode?.toUpperCase() && c.isActive);
-      if (coupon && subtotal >= coupon.minOrder) {
-        if (coupon.type === 'percentage') {
-          couponDiscount = Math.round((subtotal * coupon.value) / 100);
-          if (coupon.maxDiscount && couponDiscount > coupon.maxDiscount) {
-            couponDiscount = coupon.maxDiscount;
-          }
-        } else if (coupon.type === 'flat') {
-          couponDiscount = Math.min(coupon.value, subtotal);
-        }
-      }
-    }
+    // Coupons are now managed exclusively inside Fastrr Checkout
+    const couponDiscount = 0;
 
     const freeDeliveryThreshold = store.settings.freeDeliveryThreshold;
     const deliveryFee = subtotal >= freeDeliveryThreshold || subtotal === 0 ? 0 : store.settings.defaultDeliveryFee;
     const codFee = isCod ? store.settings.codFee : 0;
-    const total = Math.max(0, subtotal - couponDiscount + deliveryFee + codFee);
+    const total = Math.max(0, subtotal + deliveryFee + codFee);
     const amountNeededForFreeDelivery = Math.max(0, freeDeliveryThreshold - subtotal);
 
     return {
@@ -93,7 +81,6 @@ export class CartService {
       deliveryFee,
       codFee,
       couponDiscount,
-      couponCode: cart.couponCode,
       total,
       freeDeliveryThreshold,
       amountNeededForFreeDelivery
@@ -138,26 +125,6 @@ export class CartService {
 
   async removeItem(cartId: string, productId: string, comboId?: string) {
     return this.updateItemQuantity(cartId, productId, 0, comboId);
-  }
-
-  async applyCoupon(cartId: string, code: string) {
-    const coupon = store.coupons.find(c => c.code.toUpperCase() === code.toUpperCase() && c.isActive);
-    if (!coupon) {
-      throw new AppError(400, ErrorCodes.INVALID_INPUT, 'Invalid or expired coupon code');
-    }
-
-    const cart = await this.repo.get(cartId);
-    cart.couponCode = coupon.code;
-    await this.repo.save(cart);
-
-    return this.getCart(cartId);
-  }
-
-  async removeCoupon(cartId: string) {
-    const cart = await this.repo.get(cartId);
-    delete cart.couponCode;
-    await this.repo.save(cart);
-    return this.getCart(cartId);
   }
 
   async clearCart(cartId: string) {

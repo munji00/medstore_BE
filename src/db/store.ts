@@ -4,9 +4,7 @@ import {
   User,
   Address,
   Cart,
-  Coupon,
   Order,
-  ReturnRequest,
   AuditLog,
   Settings,
   Review,
@@ -27,13 +25,9 @@ class InMemoryStore {
 
   reviews: Review[] = [];
 
-  coupons: Coupon[] = [];
-
   carts: Map<string, Cart> = new Map();
 
   orders: Order[] = [];
-
-  returnRequests: ReturnRequest[] = [];
 
   auditLogs: AuditLog[] = [];
 

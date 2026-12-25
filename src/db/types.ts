@@ -92,8 +92,8 @@ export interface Product {
   ratingOverride?: number;
   stock: number;
   isRxRequired: boolean;
-  isReturnable: boolean;
-  returnDays: number;
+  isReturnable?: boolean;
+  returnDays?: number;
   status: 'Published' | 'Draft' | 'Hidden';
   primaryImage: string;
   secondaryImage: string;
@@ -107,7 +107,6 @@ export interface Product {
   sideEffects: string;
   warnings: string;
   storage: string;
-  attachedCouponIds?: string[];
   substitutes?: {
     id: string;
     name: string;
@@ -132,26 +131,6 @@ export interface CartItem {
 export interface Cart {
   id: string; // guest sessionId or userId
   items: CartItem[];
-  couponCode?: string;
-}
-
-export interface Coupon {
-  id: string;
-  code: string;
-  type: 'percentage' | 'flat' | 'free_delivery';
-  value: number; // percent or rupees
-  maxDiscount?: number;
-  minOrder: number;
-  scope: 'all' | 'category' | 'products';
-  categoryIds?: string[];
-  productIds?: string[];
-  startsAt: string;
-  endsAt: string;
-  usageLimit: number;
-  usedCount: number;
-  perUserLimit: number;
-  isActive: boolean;
-  isDeleted?: boolean;
 }
 
 export type OrderStatus =
@@ -185,8 +164,7 @@ export interface OrderItem {
   mrp: number;
   quantity: number;
   image: string;
-  isReturnable: boolean;
-  returnedQty?: number;
+  isReturnable?: boolean;
 }
 
 export interface Order {
@@ -229,37 +207,6 @@ export interface Order {
     notify: boolean;
     internalNote?: string;
   };
-}
-
-export interface ReturnRequest {
-  id: string;
-  orderId: string;
-  orderNumber: string;
-  userId: string;
-  customerName: string;
-  items: {
-    productId: string;
-    productName: string;
-    quantity: number;
-    price: number;
-  }[];
-  reason: string;
-  status:
-    | 'Requested'
-    | 'Approved'
-    | 'Rejected'
-    | 'Pickup scheduled'
-    | 'Picked up'
-    | 'Received'
-    | 'QC passed'
-    | 'QC failed'
-    | 'Refund initiated'
-    | 'Closed';
-  adminReason?: string;
-  refundAmount: number;
-  refundReference?: string;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface AuditLog {

@@ -45,19 +45,6 @@ export class CartController {
     return ApiResponse.success(res, cart, 'Item removed from cart');
   };
 
-  applyCoupon = async (req: Request, res: Response) => {
-    const cartId = this.getCartId(req);
-    const { code } = req.body;
-    const cart = await this.service.applyCoupon(cartId, code);
-    return ApiResponse.success(res, cart, 'Coupon applied successfully');
-  };
-
-  removeCoupon = async (req: Request, res: Response) => {
-    const cartId = this.getCartId(req);
-    const cart = await this.service.removeCoupon(cartId);
-    return ApiResponse.success(res, cart, 'Coupon removed');
-  };
-
   clear = async (req: Request, res: Response) => {
     const cartId = this.getCartId(req);
     const cart = await this.service.clearCart(cartId);

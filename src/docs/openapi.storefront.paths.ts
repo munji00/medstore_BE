@@ -352,24 +352,6 @@ export const storefrontOpenApiPaths = {
       responses: { '200': { description: 'Updated cart' } }
     }
   },
-  '/api/v1/cart/coupon': {
-    post: {
-      tags: ['Cart & Pricing'],
-      summary: 'Apply coupon to cart',
-      security: [{ CartIdHeader: [] }],
-      requestBody: {
-        required: true,
-        content: { 'application/json': { schema: { type: 'object', required: ['code'], properties: { code: { type: 'string' } } } } }
-      },
-      responses: { '200': { description: 'Coupon applied' }, '400': { description: 'Invalid or ineligible coupon' } }
-    },
-    delete: {
-      tags: ['Cart & Pricing'],
-      summary: 'Remove applied coupon from cart',
-      security: [{ CartIdHeader: [] }],
-      responses: { '200': { description: 'Coupon removed' } }
-    }
-  },
   '/api/v1/cart/clear': {
     delete: {
       tags: ['Cart & Pricing'],
@@ -390,7 +372,6 @@ export const storefrontOpenApiPaths = {
               type: 'object',
               properties: {
                 subtotal: { type: 'number', example: 799 },
-                couponDiscount: { type: 'number', example: 50 },
                 isCod: { type: 'boolean', example: false }
               }
             }
@@ -398,42 +379,6 @@ export const storefrontOpenApiPaths = {
         }
       },
       responses: { '200': { description: 'Pricing breakdown' } }
-    }
-  },
-  '/api/v1/coupons': {
-    get: { tags: ['Coupons'], summary: 'List active coupons', responses: { '200': { description: 'Coupon list' } } },
-    post: {
-      tags: ['Coupons'],
-      summary: 'Create coupon',
-      requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/CouponCreateBody' } } } },
-      responses: { '201': { description: 'Coupon created' } }
-    }
-  },
-  '/api/v1/coupons/validate': {
-    post: {
-      tags: ['Coupons'],
-      summary: 'Validate coupon against cart amount',
-      requestBody: {
-        required: true,
-        content: {
-          'application/json': {
-            schema: {
-              type: 'object',
-              required: ['code', 'cartAmount'],
-              properties: { code: { type: 'string' }, cartAmount: { type: 'number' } }
-            }
-          }
-        }
-      },
-      responses: { '200': { description: 'Coupon validation result' } }
-    }
-  },
-  '/api/v1/coupons/{id}/toggle': {
-    patch: {
-      tags: ['Coupons'],
-      summary: 'Toggle coupon active state',
-      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-      responses: { '200': { description: 'Toggled coupon' } }
     }
   },
   '/api/v1/wishlist': {
@@ -559,6 +504,14 @@ export const storefrontOpenApiPaths = {
       responses: { '200': { description: 'Order cancelled' }, '400': { description: 'Order cannot be cancelled' } }
     }
   },
+  '/api/v1/orders/{idOrNumber}/tracking/refresh': {
+    post: {
+      tags: ['Checkout & Orders'],
+      summary: 'Refresh live Shiprocket courier tracking status for an order',
+      parameters: [{ name: 'idOrNumber', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: { '200': { description: 'Refreshed order tracking state' } }
+    }
+  },
   '/api/v1/orders/{idOrNumber}/invoice': {
     get: {
       tags: ['Checkout & Orders'],
@@ -582,63 +535,6 @@ export const storefrontOpenApiPaths = {
       requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
       responses: { '200': { description: 'Payment verified' } }
     }
-  },
-  '/api/v1/refunds': {
-    get: { tags: ['Returns & Refunds'], summary: 'List return / refund requests', responses: { '200': { description: 'Return request list' } } },
-    post: {
-      tags: ['Returns & Refunds'],
-      summary: 'Submit return or replacement request',
-      requestBody: {
-        required: true,
-        content: {
-          'application/json': {
-            schema: {
-              type: 'object',
-              required: ['orderId', 'orderNumber', 'customerName', 'customerMobile', 'productId', 'productName', 'type', 'reason'],
-              properties: {
-                orderId: { type: 'string' },
-                orderNumber: { type: 'string' },
-                customerName: { type: 'string' },
-                customerMobile: { type: 'string' },
-                productId: { type: 'string' },
-                productName: { type: 'string' },
-                type: { type: 'string', enum: ['Return', 'Replacement'] },
-                reason: { type: 'string' },
-                refundMethod: { type: 'string', enum: ['Source', 'Bank', 'StoreCredit'] }
-              }
-            }
-          }
-        }
-      },
-      responses: { '201': { description: 'Return request created' } }
-    }
-  },
-  '/api/v1/refunds/{id}/status': {
-    patch: {
-      tags: ['Returns & Refunds'],
-      summary: 'Update return request status',
-      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-      requestBody: {
-        required: true,
-        content: {
-          'application/json': {
-            schema: {
-              type: 'object',
-              required: ['status'],
-              properties: {
-                status: { type: 'string', enum: ['Requested', 'Approved', 'Picked up', 'Inspected', 'Refund issued', 'Rejected'] },
-                rejectionReason: { type: 'string' }
-              }
-            }
-          }
-        }
-      },
-      responses: { '200': { description: 'Return status updated' } }
-    }
-  },
-  '/api/v1/returns': {
-    get: { tags: ['Returns & Refunds'], summary: 'List return requests (alias for /refunds)', responses: { '200': { description: 'Return request list' } } },
-    post: { tags: ['Returns & Refunds'], summary: 'Create return request (alias for /refunds)', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } }, responses: { '201': { description: 'Return request created' } } }
   },
   '/api/v1/reviews/product/{productId}': {
     get: {

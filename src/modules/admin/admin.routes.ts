@@ -42,17 +42,6 @@ router.post('/orders/:id/ship', requireAdminAuth, controller.shipOrder);
 router.post('/orders/:id/tracking/refresh', requireAdminAuth, controller.refreshOrderTracking);
 router.get('/orders/:id/label', requireAdminAuth, controller.getOrderLabel);
 
-// Coupons
-router.get('/coupons', controller.getCoupons);
-router.post('/coupons', controller.createCoupon);
-router.put('/coupons/:id', controller.updateCoupon);
-router.delete('/coupons/:id', controller.deleteCoupon);
-
-// Returns
-router.get('/returns', controller.getReturns);
-router.post('/returns/:id/approve', controller.approveReturn);
-router.post('/returns/:id/reject', controller.rejectReturn);
-
 // Banners
 router.get('/banners', controller.getBanners);
 router.post('/banners', controller.createBanner);
