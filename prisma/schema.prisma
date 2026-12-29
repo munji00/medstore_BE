@@ -241,8 +241,9 @@ model Review {
   isHidden     Boolean  @default(false)
   createdAt    DateTime @default(now())
 
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  mediaAssets MediaAsset[]
 
   @@index([productId])
   @@map("reviews")
@@ -562,6 +563,7 @@ enum MediaResourceType {
   CATEGORY
   BANNER
   BRAND
+  REVIEW
 }
 
 enum MediaUploadStatus {
@@ -581,6 +583,7 @@ model MediaAsset {
   categoryId   String?
   bannerId     String?
   brandId      String?
+  reviewId     String?
   objectKey    String            @unique
   format       String
   mimeType     String
@@ -602,9 +605,11 @@ model MediaAsset {
   category Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   banner   Banner?       @relation(fields: [bannerId], references: [id], onDelete: SetNull)
   brand    Brand?        @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  review   Review?       @relation(fields: [reviewId], references: [id], onDelete: SetNull)
 
   @@unique([resourceType, resourceId, objectKey])
   @@index([resourceType, resourceId])
+  @@index([reviewId])
   @@index([groupId])
   @@index([status, createdAt])
   @@map("media_assets")

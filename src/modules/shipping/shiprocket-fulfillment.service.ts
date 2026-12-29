@@ -174,8 +174,8 @@ export function buildOrderTimeline(
       enumStatus: 'PACKED',
       status: 'Packed',
       title: 'Packed & Ready for Pickup',
-      description: extras.awbNumber
-        ? `Packed & assigned to ${extras.courier || 'Courier'} (AWB: ${extras.awbNumber})`
+      description: extras.courier && extras.courier !== 'Shiprocket'
+        ? `Packed & assigned to ${extras.courier}.`
         : 'Medicines and wellness items packed and ready for courier handover.'
     },
     {
@@ -183,7 +183,7 @@ export function buildOrderTimeline(
       status: 'Shipped',
       title: 'Shipped / Picked Up',
       description: extras.courier
-        ? `Picked up by ${extras.courier}${extras.awbNumber ? ` (${extras.awbNumber})` : ''}.`
+        ? `Picked up by ${extras.courier}.`
         : 'Package handed over to courier partner.'
     },
     {
@@ -423,20 +423,29 @@ export class ShiprocketFulfillmentService {
         Math.max(ENV.SHIPROCKET_DEFAULT_WEIGHT_KG, totalWeightGrams / 1000).toFixed(2)
       );
 
+      const pickupLocationName = await this.resolvePickupLocationName();
+      const billingAddress =
+        [address.addressLine, address.line1, address.line2]
+          .map((v) => String(v || '').trim())
+          .filter(Boolean)
+          .join(', ') ||
+        String(address.address || '').trim() ||
+        'Address Line 1';
+
       const adhocPayload = {
         order_id: order.orderNumber,
         order_date: formatShiprocketDateTime(order.placedAt instanceof Date ? order.placedAt : new Date()),
-        pickup_location: ENV.SHIPROCKET_PICKUP_LOCATION || 'Primary',
+        pickup_location: pickupLocationName,
         comment: `SidHerb's Order ${order.orderNumber}`,
         billing_customer_name: firstName,
         billing_last_name: lastName,
-        billing_address: [address.line1, address.line2].filter(Boolean).join(', ') || 'Address Line 1',
-        billing_address_2: address.landmark || address.line2 || '',
+        billing_address: billingAddress.slice(0, 190),
+        billing_address_2: String(address.landmark || address.line2 || '').slice(0, 190),
         billing_city: address.city || 'Hyderabad',
         billing_pincode: billingPincode,
         billing_state: address.state || 'Telangana',
-        billing_country: 'India',
-        billing_email: address.email || 'orders@sidherbspharma.com',
+        billing_country: address.country || 'India',
+        billing_email: address.email || order.customerEmail || 'orders@sidherbspharma.com',
         billing_phone: billingPhone,
         shipping_is_billing: true,
         order_items: orderItems,
@@ -452,13 +461,23 @@ export class ShiprocketFulfillmentService {
         weight: computedWeightKg
       };
 
-      const created = await shiprocketShippingClient.createAdhocOrder(adhocPayload);
-      if (!created?.order_id || !created?.shipment_id) {
-        throw new Error('Shiprocket did not return order_id / shipment_id on createAdhocOrder.');
+      const created: any = await shiprocketShippingClient.createAdhocOrder(adhocPayload);
+      const srOrderId = created?.order_id ?? created?.data?.order_id ?? created?.payload?.order_id;
+      const srShipId = created?.shipment_id ?? created?.data?.shipment_id ?? created?.payload?.shipment_id;
+      if (!srOrderId || !srShipId) {
+        logger.error('[ShiprocketFulfillment] Unexpected createAdhocOrder response:', JSON.stringify(created));
+        const detail =
+          (typeof created?.message === 'string' && created.message.trim()) ||
+          (typeof created?.error === 'string' && created.error.trim());
+        throw new Error(
+          detail
+            ? `Shiprocket createAdhocOrder failed: ${detail}`
+            : 'Shiprocket did not return order_id / shipment_id on createAdhocOrder.'
+        );
       }
 
-      srShippingOrderId = String(created.order_id);
-      srShipmentId = String(created.shipment_id);
+      srShippingOrderId = String(srOrderId);
+      srShipmentId = String(srShipId);
 
       await prisma.order.update({
         where: { id: order.id },
@@ -742,6 +761,36 @@ export class ShiprocketFulfillmentService {
     throw new Error(
       'Pickup pincode is not configured. Set SHIPROCKET_PICKUP_PINCODE in server .env or configure a primary pickup warehouse in Shiprocket.'
     );
+  }
+
+  private async resolvePickupLocationName(): Promise<string> {
+    const envLoc = String(ENV.SHIPROCKET_PICKUP_LOCATION || '').trim();
+    const envPin = String(ENV.SHIPROCKET_PICKUP_PINCODE || '').replace(/\D/g, '').slice(0, 6);
+
+    try {
+      const pickupRes = await shiprocketShippingClient.getPickupLocations();
+      const addresses: any[] = pickupRes?.data?.shipping_address || [];
+      if (addresses.length > 0) {
+        if (envLoc) {
+          const exact = addresses.find(
+            (a) => String(a?.pickup_location || '').trim().toLowerCase() === envLoc.toLowerCase()
+          );
+          if (exact?.pickup_location) return String(exact.pickup_location).trim();
+        }
+        if (/^\d{6}$/.test(envPin)) {
+          const byPin = addresses.find(
+            (a) => String(a?.pin_code || '').replace(/\D/g, '').slice(0, 6) === envPin
+          );
+          if (byPin?.pickup_location) return String(byPin.pickup_location).trim();
+        }
+        const primary = addresses.find((a) => a?.is_primary_location) || addresses[0];
+        if (primary?.pickup_location) return String(primary.pickup_location).trim();
+      }
+    } catch (err: any) {
+      logger.warn(`[ShiprocketFulfillment] Could not verify pickup_location against Shiprocket: ${err.message}`);
+    }
+
+    return envLoc || 'Primary';
   }
 
   /**

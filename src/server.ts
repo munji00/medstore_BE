@@ -4,6 +4,7 @@ import { logger } from './observability/logger.js';
 import { connectRedis, disconnectRedis } from './infrastructure/redis/redis.js';
 import { connectPrisma, disconnectPrisma } from './infrastructure/database/prisma.js';
 import { ensureAdminCredentials } from './infrastructure/database/bootstrap-admin.js';
+import { ensureReviewMediaSchema } from './infrastructure/database/ensure-schema.js';
 
 async function bootstrap() {
   logger.info(`Starting MedStore Server in [${env.NODE_ENV}] mode...`);
@@ -11,6 +12,7 @@ async function bootstrap() {
   // Initialize DB and Redis connections
   const dbConnected = await connectPrisma();
   if (dbConnected) {
+    await ensureReviewMediaSchema();
     await ensureAdminCredentials();
   }
   await connectRedis();

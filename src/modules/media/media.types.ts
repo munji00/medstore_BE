@@ -1,4 +1,4 @@
-export type MediaResourceTypeValue = 'PRODUCT' | 'COMBO' | 'CATEGORY' | 'BANNER' | 'BRAND';
+export type MediaResourceTypeValue = 'PRODUCT' | 'COMBO' | 'CATEGORY' | 'BANNER' | 'BRAND' | 'REVIEW';
 export type MediaUploadStatusValue = 'PENDING' | 'VERIFIED' | 'FAILED' | 'DELETED';
 
 export const RESOURCE_TYPE_TO_FOLDER: Record<MediaResourceTypeValue, string> = {
@@ -6,7 +6,8 @@ export const RESOURCE_TYPE_TO_FOLDER: Record<MediaResourceTypeValue, string> = {
   COMBO: 'combos',
   CATEGORY: 'categories',
   BANNER: 'banners',
-  BRAND: 'brands'
+  BRAND: 'brands',
+  REVIEW: 'reviews'
 };
 
 export interface PresignFileInput {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ALLOWED_IMAGE_MIME_TYPES, getMaxBytesForResource } from '../../infrastructure/storage/image-inspector.js';
 
-export const MediaResourceTypeSchema = z.enum(['PRODUCT', 'COMBO', 'CATEGORY', 'BANNER', 'BRAND']);
+export const MediaResourceTypeSchema = z.enum(['PRODUCT', 'COMBO', 'CATEGORY', 'BANNER', 'BRAND', 'REVIEW']);
 
 export const SafeResourceIdSchema = z
   .string()
@@ -60,6 +60,25 @@ export const PresignMediaSchema = z
 export const VerifyMediaSchema = z.object({
   assetIds: z.array(z.string().uuid('Invalid asset ID')).min(1).max(20)
 });
+
+export const PresignReviewMediaSchema = z
+  .object({
+    productId: SafeResourceIdSchema,
+    files: z.array(PresignFileSchema).min(1).max(5)
+  })
+  .superRefine((data, ctx) => {
+    const maxBytes = getMaxBytesForResource('REVIEW');
+    data.files.forEach((f, idx) => {
+      if (f.fileSize > maxBytes) {
+        const mb = (maxBytes / (1024 * 1024)).toFixed(0);
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['files', idx, 'fileSize'],
+          message: `Review image exceeds maximum ${mb} MB limit`
+        });
+      }
+    });
+  });
 
 export const RegisterMediaSchema = z.object({
   resourceType: MediaResourceTypeSchema,

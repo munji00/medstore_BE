@@ -47,7 +47,9 @@ export interface Review {
   userId?: string;
   userName: string;
   rating: number;
+  title?: string;
   text: string;
+  images?: string[];
   isVerified: boolean;
   isDummy?: boolean;
   label?: string;

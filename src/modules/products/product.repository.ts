@@ -60,7 +60,7 @@ export class ProductRepository {
             images: true,
             category: true,
             mediaAssets: {
-              where: { status: 'VERIFIED', deletedAt: null },
+              where: { resourceType: 'PRODUCT', status: 'VERIFIED', deletedAt: null },
               orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }]
             },
             combos: {
@@ -71,10 +71,10 @@ export class ProductRepository {
         }),
         prisma.product.count({ where })
       ]);
-      return { items, count };
+      return { items, count, error: false };
     } catch (e: any) {
       console.error('ProductRepository findMany error:', e.message);
-      return { items: [], count: 0 };
+      return { items: [], count: 0, error: true };
     }
   }
 
@@ -94,7 +94,7 @@ export class ProductRepository {
           },
           images: true,
           mediaAssets: {
-            where: { status: 'VERIFIED', deletedAt: null },
+            where: { resourceType: 'PRODUCT', status: 'VERIFIED', deletedAt: null },
             orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }]
           },
           combos: {

@@ -86,7 +86,8 @@ export const ENV = {
   MEDIA_MAX_COMBO_BYTES: (parseInt(process.env.MEDIA_MAX_COMBO_MB || '5', 10) || 5) * 1024 * 1024,
   MEDIA_MAX_CATEGORY_BYTES: (parseInt(process.env.MEDIA_MAX_CATEGORY_MB || '3', 10) || 3) * 1024 * 1024,
   MEDIA_MAX_BANNER_BYTES: (parseInt(process.env.MEDIA_MAX_BANNER_MB || '8', 10) || 8) * 1024 * 1024,
-  MEDIA_MAX_BRAND_BYTES: (parseInt(process.env.MEDIA_MAX_BRAND_MB || '3', 10) || 3) * 1024 * 1024
+  MEDIA_MAX_BRAND_BYTES: (parseInt(process.env.MEDIA_MAX_BRAND_MB || '3', 10) || 3) * 1024 * 1024,
+  MEDIA_MAX_REVIEW_BYTES: (parseInt(process.env.MEDIA_MAX_REVIEW_MB || '5', 10) || 5) * 1024 * 1024
 };
 
 export const env = ENV;

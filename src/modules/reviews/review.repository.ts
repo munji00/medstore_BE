@@ -21,6 +21,7 @@ export class ReviewRepository {
     title?: string;
     text: string;
     userId?: string;
+    images?: string[];
   }) {
     const review = await prisma.review.create({
       data: {
@@ -30,6 +31,7 @@ export class ReviewRepository {
         title: data.title || null,
         text: data.text,
         userId: data.userId || null,
+        images: Array.isArray(data.images) ? data.images : [],
         isVerified: true
       }
     });

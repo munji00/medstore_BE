@@ -829,6 +829,7 @@ export class AdminService {
         variants: true,
         combos: { include: { mediaAssets: { where: { deletedAt: null } } } },
         images: true,
+        reviews: { select: { id: true, images: true } },
         mediaAssets: { where: { deletedAt: null } }
       }
     }).catch(() => null);
@@ -859,11 +860,20 @@ export class AdminService {
             Array.isArray(c?.mediaAssets) ? c.mediaAssets.map((m: any) => m?.objectKey) : []
           )
         : []),
+      ...(Array.isArray(deletedSnapshot?.reviews)
+        ? deletedSnapshot.reviews.flatMap((r: any) => (Array.isArray(r?.images) ? r.images : []))
+        : []),
       ...(Array.isArray(deletedSnapshot?.mediaAssets) ? deletedSnapshot.mediaAssets.map((m: any) => m?.objectKey) : [])
     ];
 
-    const targets: Array<{ resourceType: 'PRODUCT' | 'COMBO'; resourceId: string }> = [
+    const targets: Array<{ resourceType: 'PRODUCT' | 'COMBO' | 'REVIEW'; resourceId: string }> = [
       { resourceType: 'PRODUCT', resourceId: id },
+      { resourceType: 'REVIEW', resourceId: id },
+      ...(Array.isArray(deletedSnapshot?.reviews)
+        ? deletedSnapshot.reviews
+            .filter((r: any) => typeof r?.id === 'string' && r.id.length > 0)
+            .map((r: any) => ({ resourceType: 'REVIEW' as const, resourceId: r.id }))
+        : []),
       ...(Array.isArray(deletedSnapshot?.combos)
         ? deletedSnapshot.combos
             .filter((c: any) => typeof c?.id === 'string' && c.id.length > 0)
@@ -920,7 +930,7 @@ export class AdminService {
   }
 
   async updateRating(id: string, body: any, adminName?: string) {
-    const { newRating, reviewMessage, dummyUserName, labelShown = 'MedStore team review', internalReason } = body;
+    const { newRating, reviewMessage, dummyUserName, labelShown = 'MedStore team review', internalReason, images } = body;
 
     let dbProduct: any = null;
     try {
@@ -940,32 +950,43 @@ export class AdminService {
       throw new Error('Internal reason is required for rating audit log.');
     }
 
+    const normalizedImages = await mediaService.normalizeAndValidateReviewImages(product.id, images);
+
     const beforeRating = Number(product.rating ?? 0);
     const beforeCount = Number(product.reviewCount ?? 0);
     const targetRating = Math.min(5, Math.max(1, Number(newRating) || 5));
 
-    if (reviewMessage && reviewMessage.trim()) {
+    if ((reviewMessage && String(reviewMessage).trim()) || normalizedImages.length > 0) {
       const createdAt = new Date();
+      const reviewText = (reviewMessage && String(reviewMessage).trim()) || labelShown || 'Expert review';
+      let createdReviewId: string | undefined;
       try {
-        await prisma.review.create({
+        const created = await prisma.review.create({
           data: {
             productId: product.id,
             userName: dummyUserName || 'Verified Customer',
             rating: Math.round(targetRating),
-            text: reviewMessage.trim(),
+            text: reviewText,
+            images: normalizedImages,
             isVerified: true,
             isDummy: true,
             label: labelShown
           }
         });
+        createdReviewId = created?.id;
       } catch {}
 
+      if (normalizedImages.length > 0 && createdReviewId) {
+        await mediaService.linkVerifiedReviewAssets(product.id, createdReviewId, normalizedImages);
+      }
+
       store.reviews.unshift({
-        id: `rev_${Date.now()}`,
+        id: createdReviewId || `rev_${Date.now()}`,
         productId: product.id,
         userName: dummyUserName || 'Verified Customer',
         rating: targetRating,
-        text: reviewMessage.trim(),
+        text: reviewText,
+        images: normalizedImages,
         isVerified: true,
         isDummy: true,
         label: labelShown,

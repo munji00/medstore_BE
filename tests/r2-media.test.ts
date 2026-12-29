@@ -20,7 +20,7 @@ import {
 } from '../src/infrastructure/storage/media-url.js';
 import { detectImageSignature, optimizeBufferToWebpVariants } from '../src/infrastructure/storage/image-inspector.js';
 import { MediaService, buildVariantsSummary } from '../src/modules/media/media.service.js';
-import { PresignMediaSchema } from '../src/modules/media/media.validation.js';
+import { PresignMediaSchema, PresignReviewMediaSchema } from '../src/modules/media/media.validation.js';
 import { runLocalToR2Migration } from '../src/scripts/migrate-local-to-r2.js';
 import { prisma } from '../src/infrastructure/database/prisma.js';
 
@@ -660,6 +660,61 @@ async function runTests() {
     assert.equal(mockR2._objects.has('products/prod_del_1/uuid-600w.webp'), false);
     assert.equal(mockR2._objects.has('products/prod_del_1/uuid-1200w.webp'), false);
     assert.equal(mockR2._objects.has('products/shared/keep-600w.webp'), true);
+  });
+
+  await test('13. REVIEW media supports reviews/ prefix, 900w optimization, and strict presign limits', async () => {
+    const key = 'reviews/prod_abc/photo-900w.webp';
+    assert.equal(extractR2ObjectKey(`https://pub-3d73b445faa4459caa1377a05db8c899.r2.dev/${key}`), key);
+    assert.equal(resolvePublicMediaUrl(key, 'https://images.sidherbspharma.com'), `https://images.sidherbspharma.com/${key}`);
+
+    const variants = await optimizeBufferToWebpVariants(validWebpBuffer, 'REVIEW');
+    assert.equal(variants.length, 1);
+    assert.equal(variants[0].variant, '900w');
+    assert.equal(variants[0].mimeType, 'image/webp');
+
+    const okPresign = PresignReviewMediaSchema.safeParse({
+      productId: 'prod_abc',
+      files: [{ variant: '900w', mimeType: 'image/webp', fileSize: 120000 }]
+    });
+    assert.equal(okPresign.success, true);
+
+    const tooMany = PresignReviewMediaSchema.safeParse({
+      productId: 'prod_abc',
+      files: Array.from({ length: 6 }, () => ({ variant: '900w', mimeType: 'image/webp', fileSize: 1000 }))
+    });
+    assert.equal(tooMany.success, false);
+
+    const badMime = PresignReviewMediaSchema.safeParse({
+      productId: 'prod_abc',
+      files: [{ variant: '900w', mimeType: 'image/svg+xml', fileSize: 512 }]
+    });
+    assert.equal(badMime.success, false);
+  });
+
+  await test('14. normalizeAndValidateReviewImages blocks SVG, cross-product keys, and >5 images while normalizing R2 URLs', async () => {
+    const svc = new MediaService(createInMemoryMockR2());
+    const normalized = await svc.normalizeAndValidateReviewImages('prod_123', [
+      'https://pub-test.r2.dev/reviews/prod_123/img1-900w.webp',
+      'reviews/prod_123/img2-900w.webp'
+    ]);
+    assert.deepEqual(normalized, ['reviews/prod_123/img1-900w.webp', 'reviews/prod_123/img2-900w.webp']);
+
+    await assert.rejects(
+      () => svc.normalizeAndValidateReviewImages('prod_123', ['https://pub-test.r2.dev/reviews/other_prod/img-900w.webp']),
+      /does not belong to this product/i
+    );
+    await assert.rejects(
+      () => svc.normalizeAndValidateReviewImages('prod_123', ['reviews/prod_123/xss.svg']),
+      /Invalid or disallowed/i
+    );
+    await assert.rejects(
+      () =>
+        svc.normalizeAndValidateReviewImages(
+          'prod_123',
+          Array.from({ length: 6 }, (_, i) => `reviews/prod_123/${i}.webp`)
+        ),
+      /maximum of 5/i
+    );
   });
 
   console.log('\n------------------------------------------------------');

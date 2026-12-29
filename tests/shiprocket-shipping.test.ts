@@ -467,6 +467,74 @@ async function runTests() {
       assert.strictEqual(cancelled.cancelledOnShiprocket, true);
     });
 
+    await test('Resolves pickup_location by pincode fallback, maps addressLine, and surfaces HTTP 200 status_code>=400 errors', async () => {
+      const savedEnvLoc = ENV.SHIPROCKET_PICKUP_LOCATION;
+      const savedEnvPin = ENV.SHIPROCKET_PICKUP_PINCODE;
+      ENV.SHIPROCKET_PICKUP_LOCATION = 'Primary';
+      ENV.SHIPROCKET_PICKUP_PINCODE = '262405';
+
+      mockDbOrder.srShippingOrderId = null;
+      mockDbOrder.srShipmentId = null;
+      mockDbOrder.awbNumber = null;
+      mockDbOrder.addressSnapshot = {
+        fullName: 'Mohd',
+        phone: '9045336583',
+        addressLine: 'Near Noori Masjid, Richha',
+        city: 'Bareilly',
+        state: 'Uttar Pradesh',
+        pincode: '243201'
+      };
+
+      let capturedAdhocPayload: any = null;
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/settings/company/pickup')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                shipping_address: [
+                  { pickup_location: 'Doctor House', pin_code: '243201', is_primary_location: 1 },
+                  { pickup_location: 'uk', pin_code: '262405', is_primary_location: 0 }
+                ]
+              }
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.endsWith('/orders/create/adhoc')) {
+          capturedAdhocPayload = JSON.parse(String(init?.body || '{}'));
+          if (capturedAdhocPayload.order_id === 'FORCE_200_ERROR') {
+            return new Response(
+              JSON.stringify({ status_code: 422, message: 'Wrong Pickup location entered' }),
+              { status: 200 }
+            );
+          }
+          return new Response(JSON.stringify({ order_id: 777111, shipment_id: 777222 }), { status: 200 });
+        }
+        if (url.endsWith('/courier/assign/awb')) {
+          return new Response(JSON.stringify({ awb_assign_status: 0 }), { status: 200 });
+        }
+        return new Response('{}', { status: 404 });
+      }) as any;
+
+      try {
+        await shiprocketFulfillmentService.dispatchOrder(mockDbOrder.id, {});
+        assert.strictEqual(capturedAdhocPayload.pickup_location, 'uk');
+        assert.strictEqual(capturedAdhocPayload.billing_address, 'Near Noori Masjid, Richha');
+
+        mockDbOrder.srShippingOrderId = null;
+        mockDbOrder.srShipmentId = null;
+        mockDbOrder.orderNumber = 'FORCE_200_ERROR';
+        await assert.rejects(
+          () => shiprocketFulfillmentService.dispatchOrder(mockDbOrder.id, {}),
+          /Wrong Pickup location entered/i
+        );
+      } finally {
+        mockDbOrder.orderNumber = 'ORD-SHIP-1001';
+        ENV.SHIPROCKET_PICKUP_LOCATION = savedEnvLoc;
+        ENV.SHIPROCKET_PICKUP_PINCODE = savedEnvPin;
+      }
+    });
+
     console.log(`\nALL ${passed}/${total} SHIPROCKET SHIPPING & TRACKING TESTS PASSED!\n`);
   } finally {
     globalThis.fetch = originalFetch;
