@@ -184,74 +184,54 @@ export class AdminController {
     }
   };
 
-  getCoupons = async (_req: Request, res: Response) => {
+  getOrderCouriers = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
     try {
-      const coupons = await this.service.getCoupons();
-      return res.json({ success: true, data: coupons });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, message: err.message });
-    }
-  };
-
-  createCoupon = async (req: Request, res: Response) => {
-    try {
-      const adminName = (req as any).user?.name || 'Admin';
-      const coupon = await this.service.createCoupon(req.body, adminName);
-      return res.status(201).json({ success: true, data: coupon });
+      const data = await this.service.getOrderCouriers(id);
+      return res.json({ success: true, data });
     } catch (err: any) {
       return res.status(400).json({ success: false, message: err.message });
     }
   };
 
-  updateCoupon = async (req: Request, res: Response) => {
-    const id = req.params.id as string;
-    try {
-      const coupon = await this.service.updateCoupon(id, req.body);
-      return res.json({ success: true, data: coupon });
-    } catch (err: any) {
-      return res.status(404).json({ success: false, message: err.message });
-    }
-  };
-
-  deleteCoupon = async (req: Request, res: Response) => {
-    const id = req.params.id as string;
-    try {
-      await this.service.deleteCoupon(id);
-      return res.json({ success: true, message: 'Coupon deleted.' });
-    } catch (err: any) {
-      return res.status(404).json({ success: false, message: err.message });
-    }
-  };
-
-  getReturns = async (_req: Request, res: Response) => {
-    try {
-      const returns = await this.service.getReturns();
-      return res.json({ success: true, data: returns });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, message: err.message });
-    }
-  };
-
-  approveReturn = async (req: Request, res: Response) => {
+  shipOrder = async (req: Request, res: Response) => {
     const id = req.params.id as string;
     try {
       const adminName = (req as any).user?.name || 'Admin';
-      const ret = await this.service.approveReturn(id, adminName);
-      return res.json({ success: true, message: 'Return request approved.', data: ret });
+      const result = await this.service.shipOrder(id, req.body || {}, adminName);
+      return res.json({
+        success: true,
+        message: result.awbNumber
+          ? `Shipment created with AWB ${result.awbNumber}`
+          : `Shiprocket order ${result.srShippingOrderId} created (AWB pending).`,
+        data: result
+      });
     } catch (err: any) {
-      return res.status(404).json({ success: false, message: err.message });
+      return res.status(400).json({ success: false, message: err.message });
     }
   };
 
-  rejectReturn = async (req: Request, res: Response) => {
+  refreshOrderTracking = async (req: Request, res: Response) => {
     const id = req.params.id as string;
-    const { reason } = req.body;
     try {
-      const adminName = (req as any).user?.name || 'Admin';
-      const ret = await this.service.rejectReturn(id, reason, adminName);
-      return res.json({ success: true, message: 'Return request rejected.', data: ret });
+      const result = await this.service.refreshOrderTracking(id);
+      return res.json({
+        success: true,
+        message: result.message || 'Tracking refreshed.',
+        data: result
+      });
     } catch (err: any) {
-      return res.status(404).json({ success: false, message: err.message });
+      return res.status(400).json({ success: false, message: err.message });
+    }
+  };
+
+  getOrderLabel = async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    try {
+      const result = await this.service.getOrderLabel(id);
+      return res.json({ success: true, data: result });
+    } catch (err: any) {
+      return res.status(400).json({ success: false, message: err.message });
     }
   };
 

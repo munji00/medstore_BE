@@ -7,12 +7,14 @@ import { mediaService } from '../media/media.service.js';
 import { cache } from '../../infrastructure/redis/cache.js';
 import { RedisKeys } from '../../infrastructure/redis/keys.js';
 import { store } from '../../db/store.js';
-import { Product, Coupon, AuditLog, OrderStatus } from '../../db/types.js';
+import { Product, AuditLog, OrderStatus } from '../../db/types.js';
 import { AdminSettingsDto } from './admin.types.js';
 import { processImagePayload } from '../../common/utils/image-processor.js';
 import { shiprocketCatalogService } from '../shiprocket/shiprocket-catalog.service.js';
 import { shiprocketClient } from '../shiprocket/shiprocket.client.js';
 import { shiprocketRefundService } from '../shiprocket/shiprocket-refund.service.js';
+import { shiprocketFulfillmentService, buildOrderTimeline } from '../shipping/shiprocket-fulfillment.service.js';
+import { smsService } from '../../infrastructure/sms/sms.service.js';
 
 // Helper to ensure image payload is stored as an R2 object key (or legacy /uploads/ path)
 async function ensurePrefixedWithProductId(
@@ -158,8 +160,8 @@ async function persistProductToPostgres(prod: Product) {
         reviewCount: prod.reviewCount !== undefined && prod.reviewCount !== null ? Number(prod.reviewCount) : 0,
         stock: Number(prod.stock) || 50,
         isRxRequired: !!prod.isRxRequired,
-        isReturnable: prod.isReturnable !== undefined ? !!prod.isReturnable : true,
-        returnDays: Number(prod.returnDays) || 7,
+        isReturnable: false,
+        returnDays: 0,
         status: prod.status || 'Published',
         primaryImage: toStoredMediaRef(prod.primaryImage || '/dummy-product.jpg'),
         secondaryImage: toStoredMediaRef(prod.secondaryImage || prod.primaryImage || '/dummy-product.jpg'),
@@ -191,8 +193,8 @@ async function persistProductToPostgres(prod: Product) {
         discountPercent: Number(prod.discountPercent) || 0,
         stock: Number(prod.stock) || 0,
         isRxRequired: !!prod.isRxRequired,
-        isReturnable: prod.isReturnable !== undefined ? !!prod.isReturnable : true,
-        returnDays: Number(prod.returnDays) || 7,
+        isReturnable: false,
+        returnDays: 0,
         status: prod.status,
         primaryImage: toStoredMediaRef(prod.primaryImage),
         secondaryImage: toStoredMediaRef(prod.secondaryImage),
@@ -208,15 +210,6 @@ async function persistProductToPostgres(prod: Product) {
         storage: prod.storage
       }
     });
-
-    // Update attachedCouponIds directly in PostgreSQL column
-    if (Array.isArray(prod.attachedCouponIds) && prod.attachedCouponIds.length > 0) {
-      await (prisma as any).$executeRawUnsafe(
-        'UPDATE "products" SET "attachedCouponIds" = $1 WHERE "id" = $2',
-        prod.attachedCouponIds,
-        prod.id
-      ).catch(() => { });
-    }
 
     // 3. Sync product_images table
     await prisma.productImage.deleteMany({ where: { productId: prod.id } }).catch(() => { });
@@ -274,23 +267,6 @@ async function persistProductToPostgres(prod: Product) {
       ...(Array.isArray(prod.bottomImages) ? prod.bottomImages : [])
     ].filter((u): u is string => typeof u === 'string' && u.length > 0);
     await mediaService.linkVerifiedAssetsToResource('PRODUCT', prod.id, allProductMediaRefs).catch(() => { });
-
-    // 4. Sync product_coupons table
-    if (Array.isArray(prod.attachedCouponIds) && prod.attachedCouponIds.length > 0) {
-      await prisma.productCoupon.deleteMany({ where: { productId: prod.id } }).catch(() => { });
-      for (const couponIdOrCode of prod.attachedCouponIds) {
-        const c = await prisma.coupon.findFirst({
-          where: { OR: [{ id: couponIdOrCode }, { code: couponIdOrCode }] }
-        });
-        if (c) {
-          await prisma.productCoupon.upsert({
-            where: { productId_couponId: { productId: prod.id, couponId: c.id } },
-            create: { productId: prod.id, couponId: c.id },
-            update: {}
-          }).catch(() => { });
-        }
-      }
-    }
     console.log(`✓ Product persisted in PostgreSQL: ${prod.name} (${prod.id})`);
   } catch (dbErr: any) {
     console.error('Database persistence error:', dbErr.message);
@@ -435,24 +411,20 @@ export class AdminService {
 
     let orders: any[] = [];
     let customerCount = 0;
-    let returnCount = 0;
     let checkoutSessionsCount = 0;
     let dbCategories: any[] = [];
     let dbProducts: any[] = [];
-    let dbCoupons: any[] = [];
 
     try {
-      [orders, customerCount, returnCount, checkoutSessionsCount, dbCategories, dbProducts, dbCoupons] = await Promise.all([
+      [orders, customerCount, checkoutSessionsCount, dbCategories, dbProducts] = await Promise.all([
         prisma.order.findMany({
           where: orderWhere,
           include: { items: true }
         }),
         prisma.user.count({ where: { role: 'CUSTOMER' } }),
-        prisma.returnRequest.count(sinceDate ? { where: { createdAt: { gte: sinceDate } } } : undefined),
         prisma.shiprocketCheckoutSession.count(sinceDate ? { where: { createdAt: { gte: sinceDate } } } : undefined),
         prisma.category.findMany({ include: { products: { select: { id: true } } } }),
-        prisma.product.findMany({ select: { id: true, name: true, categoryId: true, price: true, rating: true } }),
-        prisma.coupon.findMany({ where: { isDeleted: false } })
+        prisma.product.findMany({ select: { id: true, name: true, categoryId: true, price: true, rating: true } })
       ]);
     } catch {
       orders = [];
@@ -482,7 +454,6 @@ export class AdminService {
 
     const cancelledCount = orders.filter(o => o.status === 'CANCELLED').length;
     const cancellationRate = ordersCount > 0 ? Number(((cancelledCount / ordersCount) * 100).toFixed(1)) : 0;
-    const returnRate = ordersCount > 0 ? Number(((returnCount / ordersCount) * 100).toFixed(1)) : 0;
     const checkoutStarts = Math.max(checkoutSessionsCount, ordersCount);
     const conversionRate = checkoutStarts > 0 ? Number(((paidOrders.length / checkoutStarts) * 100).toFixed(1)) : 0;
 
@@ -518,7 +489,6 @@ export class AdminService {
 
     const deliveredCount = orders.filter(o => o.status === 'DELIVERED').length;
     const inTransitCount = orders.filter(o => ['SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(o.status)).length;
-    const returnedCount = orders.filter(o => ['RETURN_REQUESTED', 'RETURNED'].includes(o.status)).length;
 
     const overview = {
       revenue: { amount: revenue, change: '0%', isPositive: true },
@@ -527,8 +497,7 @@ export class AdminService {
       conversionRate: { rate: conversionRate, change: '0%', isPositive: true },
       newCustomers: { count: newCustomers, change: '0%', isPositive: true },
       repeatCustomers: { count: repeatCustomers, change: '0%', isPositive: true },
-      cancellations: { rate: cancellationRate, change: '0%', isPositive: cancellationRate === 0 },
-      returns: { rate: returnRate, change: '0%', isPositive: returnRate === 0 }
+      cancellations: { rate: cancellationRate, change: '0%', isPositive: cancellationRate === 0 }
     };
 
     const funnelBase = Math.max(checkoutStarts, 1);
@@ -541,8 +510,7 @@ export class AdminService {
         conversionRate: overview.conversionRate,
         newCustomers: overview.newCustomers,
         repeatCustomers: overview.repeatCustomers,
-        cancellationRate: overview.cancellations,
-        returnRate: overview.returns
+        cancellationRate: overview.cancellations
       },
       chartData: [],
       funnel: [
@@ -559,16 +527,10 @@ export class AdminService {
       ordersByStatus: [
         { status: 'Delivered', count: deliveredCount, percentage: pct(deliveredCount) },
         { status: 'In transit', count: inTransitCount, percentage: pct(inTransitCount) },
-        { status: 'Cancelled', count: cancelledCount, percentage: pct(cancelledCount) },
-        { status: 'Returned', count: returnedCount, percentage: pct(returnedCount) }
+        { status: 'Cancelled', count: cancelledCount, percentage: pct(cancelledCount) }
       ],
       topProducts: [],
-      courierPerformance: [],
-      couponPerformance: dbCoupons.map(c => ({
-        code: c.code,
-        uses: c.usedCount || 0,
-        discountGiven: 0
-      }))
+      courierPerformance: []
     };
   }
 
@@ -673,8 +635,8 @@ export class AdminService {
       reviewCount: 0,
       stock: Number(body.stock) || 50,
       isRxRequired: !!body.isRxRequired,
-      isReturnable: body.isReturnable !== undefined ? !!body.isReturnable : true,
-      returnDays: Number(body.returnDays) || 7,
+      isReturnable: false,
+      returnDays: 0,
       status: body.status || 'Published',
       primaryImage: resolvedImages.primaryImage,
       secondaryImage: resolvedImages.secondaryImage,
@@ -688,7 +650,6 @@ export class AdminService {
       sideEffects: body.sideEffects || 'None noted under standard guidelines',
       warnings: body.warnings || 'Keep out of reach of children',
       storage: body.storage || 'Store in cool dry place away from moisture',
-      attachedCouponIds: Array.isArray(body.attachedCouponIds) ? body.attachedCouponIds : [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
@@ -704,17 +665,7 @@ export class AdminService {
       bottomImages: (newProduct.bottomImages || []).map((b) => resolvePublicMediaUrl(b))
     };
 
-    // 2. Sync attached coupons in store
-    if (Array.isArray(body.attachedCouponIds) && body.attachedCouponIds.length > 0) {
-      store.coupons.forEach(c => {
-        if (body.attachedCouponIds.includes(c.id) || body.attachedCouponIds.includes(c.code)) {
-          if (!c.productIds) c.productIds = [];
-          if (!c.productIds.includes(newProduct.id)) c.productIds.push(newProduct.id);
-        }
-      });
-    }
-
-    // 3. Keep in-memory store synchronized
+    // 2. Keep in-memory store synchronized
     store.products.unshift(newProduct);
 
     // Invalidate product & category caches
@@ -828,19 +779,7 @@ export class AdminService {
       }
     }
 
-    // 2. Sync attached coupons
-    if (Array.isArray(body.attachedCouponIds)) {
-      store.coupons.forEach(c => {
-        if (body.attachedCouponIds.includes(c.id) || body.attachedCouponIds.includes(c.code)) {
-          if (!c.productIds) c.productIds = [];
-          if (!c.productIds.includes(id)) c.productIds.push(id);
-        } else if (c.productIds) {
-          c.productIds = c.productIds.filter(pid => pid !== id);
-        }
-      });
-    }
-
-    // 3. Sync store
+    // 2. Sync store
     if (storeProd) {
       Object.assign(storeProd, updatedProduct);
     } else {
@@ -1081,35 +1020,157 @@ export class AdminService {
 
   async getOrders(query: any) {
     const { search, status, payment, courier, page = '1', limit = '10' } = query;
-    let list = [...store.orders];
+    const p = Math.max(1, parseInt(page as string, 10) || 1);
+    const l = Math.min(100, Math.max(1, parseInt(limit as string, 10) || 10));
 
-    if (search && typeof search === 'string') {
-      const q = search.toLowerCase();
-      list = list.filter(o =>
-        o.orderNumber.toLowerCase().includes(q) ||
-        o.customerName.toLowerCase().includes(q) ||
-        o.customerMobile.includes(q)
-      );
+    const statusDisplayMap: Record<string, string> = {
+      PENDING_PAYMENT: 'Pending payment',
+      CONFIRMED: 'Confirmed',
+      PACKED: 'Packed',
+      SHIPPED: 'Shipped',
+      IN_TRANSIT: 'In transit',
+      OUT_FOR_DELIVERY: 'Out for delivery',
+      DELIVERED: 'Delivered',
+      CANCELLED: 'Cancelled',
+      PAYMENT_FAILED: 'Payment failed',
+      RETURN_REQUESTED: 'Return requested',
+      RETURNED: 'Returned'
+    };
+    const pmDisplayMap: Record<string, string> = {
+      UPI: 'UPI',
+      CARD: 'Card',
+      NETBANKING: 'Netbanking',
+      CASH_ON_DELIVERY: 'Cash on delivery'
+    };
+    const psDisplayMap: Record<string, string> = {
+      PENDING: 'Pending',
+      PAID: 'Paid',
+      FAILED: 'Failed',
+      REFUNDED: 'Refunded'
+    };
+
+    try {
+      const where: any = {};
+
+      if (search && typeof search === 'string' && search.trim()) {
+        const q = search.trim();
+        where.OR = [
+          { orderNumber: { contains: q, mode: 'insensitive' } },
+          { customerName: { contains: q, mode: 'insensitive' } },
+          { customerMobile: { contains: q, mode: 'insensitive' } },
+          { awbNumber: { contains: q, mode: 'insensitive' } },
+          { srShippingOrderId: { contains: q, mode: 'insensitive' } }
+        ];
+      }
+
+      if (status && status !== 'All' && status !== 'All status') {
+        const norm = String(status).trim().toLowerCase();
+        if (norm === 'pending' || norm === 'pending payment') {
+          where.status = 'PENDING_PAYMENT';
+        } else if (norm === 'shipped') {
+          where.status = { in: ['SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'] };
+        } else {
+          where.status = norm.toUpperCase().replace(/\s+/g, '_');
+        }
+      }
+
+      if (payment && payment !== 'All' && payment !== 'All payments') {
+        const pNorm = String(payment).trim().toLowerCase();
+        if (pNorm === 'cod' || pNorm === 'cash on delivery') {
+          where.paymentMethod = 'CASH_ON_DELIVERY';
+        } else if (pNorm === 'upi') {
+          where.paymentMethod = 'UPI';
+        } else if (pNorm === 'card' || pNorm === 'cards') {
+          where.paymentMethod = 'CARD';
+        } else if (pNorm === 'netbanking' || pNorm === 'net banking') {
+          where.paymentMethod = 'NETBANKING';
+        }
+      }
+
+      if (courier && courier !== 'All' && courier !== 'All couriers') {
+        where.courier = { contains: String(courier).trim(), mode: 'insensitive' };
+      }
+
+      const [rows, total] = await Promise.all([
+        prisma.order.findMany({
+          where,
+          include: { items: true },
+          orderBy: { placedAt: 'desc' },
+          skip: (p - 1) * l,
+          take: l
+        }),
+        prisma.order.count({ where })
+      ]);
+
+      const data = rows.map((row: any) => ({
+        id: row.id,
+        orderNumber: row.orderNumber,
+        userId: row.userId,
+        customerName: row.customerName,
+        customerMobile: row.customerMobile,
+        address: row.addressSnapshot || {},
+        items: (row.items || []).map((it: any) => ({
+          productId: it.productId,
+          comboId: it.comboId || undefined,
+          comboName: it.comboName || undefined,
+          name: it.nameSnapshot,
+          price: it.price,
+          mrp: it.mrp,
+          quantity: it.quantity,
+          isReturnable: it.isReturnable
+        })),
+        subtotal: row.subtotal,
+        couponDiscount: row.couponDiscount,
+        deliveryFee: row.deliveryFee,
+        codFee: row.codFee,
+        total: row.total,
+        paymentMethod: pmDisplayMap[row.paymentMethod] || row.paymentMethod,
+        paymentStatus: psDisplayMap[row.paymentStatus] || row.paymentStatus,
+        courier: row.courier,
+        awbNumber: row.awbNumber || '',
+        courierTrackingUrl: row.courierTrackingUrl || '',
+        srShipmentId: row.srShipmentId || undefined,
+        srShippingOrderId: row.srShippingOrderId || undefined,
+        shippingLabelUrl: row.shippingLabelUrl || undefined,
+        pickupScheduledDate: row.pickupScheduledDate || undefined,
+        checkoutSource: row.checkoutSource,
+        shiprocketOrderId: row.shiprocketOrderId || undefined,
+        status: statusDisplayMap[row.status] || row.status,
+        placedAt: row.placedAt instanceof Date ? row.placedAt.toISOString() : row.placedAt,
+        expectedDeliveryDate: row.expectedDeliveryDate || ''
+      }));
+
+      return { data, total, page: p, limit: l };
+    } catch {
+      // Fallback to in-memory store when DB is unavailable in standalone unit tests
+      let list = [...store.orders];
+
+      if (search && typeof search === 'string') {
+        const q = search.toLowerCase();
+        list = list.filter(
+          (o) =>
+            o.orderNumber.toLowerCase().includes(q) ||
+            o.customerName.toLowerCase().includes(q) ||
+            o.customerMobile.includes(q)
+        );
+      }
+
+      if (status && status !== 'All' && status !== 'All status') {
+        list = list.filter((o) => o.status.toLowerCase() === String(status).toLowerCase());
+      }
+
+      if (payment && payment !== 'All' && payment !== 'All payments') {
+        list = list.filter((o) => o.paymentMethod.toLowerCase() === String(payment).toLowerCase());
+      }
+
+      if (courier && courier !== 'All' && courier !== 'All couriers') {
+        list = list.filter((o) => o.courier === courier);
+      }
+
+      const total = list.length;
+      const paginated = list.slice((p - 1) * l, p * l);
+      return { data: paginated, total, page: p, limit: l };
     }
-
-    if (status && status !== 'All status') {
-      list = list.filter(o => o.status === status);
-    }
-
-    if (payment && payment !== 'All payments') {
-      list = list.filter(o => o.paymentMethod.toLowerCase() === (payment as string).toLowerCase());
-    }
-
-    if (courier && courier !== 'All couriers') {
-      list = list.filter(o => o.courier === courier);
-    }
-
-    const p = parseInt(page as string, 10) || 1;
-    const l = parseInt(limit as string, 10) || 10;
-    const total = list.length;
-    const paginated = list.slice((p - 1) * l, p * l);
-
-    return { data: paginated, total, page: p, limit: l };
   }
 
   async cancelOrder(id: string, body: any, adminName?: string) {
@@ -1126,7 +1187,129 @@ export class AdminService {
       throw new Error('Cancellation reason is required.');
     }
 
-    const order = store.orders.find(o => o.id === id || o.orderNumber === id);
+    const dbOrder = await prisma.order
+      .findFirst({
+        where: { OR: [{ id }, { orderNumber: id }] },
+        include: { items: true }
+      })
+      .catch(() => null);
+
+    if (dbOrder) {
+      if (['DELIVERED', 'CANCELLED', 'RETURNED'].includes(dbOrder.status)) {
+        throw new Error(`Cannot cancel order with status '${dbOrder.status}'.`);
+      }
+
+      const nowIso = new Date().toISOString();
+      const updatedTimeline = buildOrderTimeline(
+        'CANCELLED',
+        dbOrder.placedAt instanceof Date ? dbOrder.placedAt.toISOString() : String(dbOrder.placedAt),
+        Array.isArray(dbOrder.timelineSnapshot) ? (dbOrder.timelineSnapshot as any[]) : [],
+        { reason, nowIso }
+      );
+
+      let nextPaymentStatus = dbOrder.paymentStatus;
+      if (refundSource && dbOrder.paymentStatus === 'PAID') {
+        if (dbOrder.checkoutSource === 'SHIPROCKET' && shiprocketClient.isConfigured()) {
+          await shiprocketRefundService
+            .initiateRefund({
+              orderIdOrNumber: dbOrder.id,
+              amount: Number(dbOrder.exactTotal ?? dbOrder.total),
+              reason,
+              adminName
+            })
+            .catch(() => {});
+        }
+        nextPaymentStatus = 'REFUNDED';
+      }
+
+      let remoteShipmentCancelResult: { cancelledOnShiprocket: boolean; message?: string } | null = null;
+      if (cancelShipment && dbOrder.srShippingOrderId) {
+        remoteShipmentCancelResult = await shiprocketFulfillmentService.cancelShipmentForOrder({
+          id: dbOrder.id,
+          orderNumber: dbOrder.orderNumber,
+          srShippingOrderId: dbOrder.srShippingOrderId
+        });
+      }
+
+      await prisma.order.update({
+        where: { id: dbOrder.id },
+        data: {
+          status: 'CANCELLED',
+          paymentStatus: nextPaymentStatus as any,
+          cancellationReason: reason,
+          cancelledAt: new Date(nowIso),
+          timelineSnapshot: updatedTimeline as any
+        }
+      });
+
+      if (restock && dbOrder.stockDeducted) {
+        for (const item of dbOrder.items) {
+          if (!item.productId) continue;
+          try {
+            const updatedProd = await prisma.product.update({
+              where: { id: item.productId },
+              data: { stock: { increment: item.quantity } }
+            });
+            shiprocketCatalogService.triggerProductSyncAsync(updatedProd.id);
+          } catch {}
+        }
+      }
+
+      const memIdx = store.orders.findIndex((o) => o.id === dbOrder.id || o.orderNumber === dbOrder.orderNumber);
+      if (memIdx >= 0) {
+        store.orders[memIdx].status = 'Cancelled';
+        store.orders[memIdx].cancellationReason = reason;
+        store.orders[memIdx].cancelledAt = nowIso;
+        if (nextPaymentStatus === 'REFUNDED') store.orders[memIdx].paymentStatus = 'Refunded';
+      }
+
+      await Promise.all([
+        cache.del(RedisKeys.orderTracking(dbOrder.id)).catch(() => {}),
+        cache.del(RedisKeys.orderTracking(dbOrder.orderNumber)).catch(() => {}),
+        ...(dbOrder.shiprocketOrderId ? [cache.del(RedisKeys.orderTracking(dbOrder.shiprocketOrderId)).catch(() => {})] : []),
+        ...(dbOrder.awbNumber ? [cache.del(RedisKeys.orderTracking(dbOrder.awbNumber)).catch(() => {})] : [])
+      ]);
+
+      if (notify) {
+        const mobile = dbOrder.customerMobile || (dbOrder.addressSnapshot as any)?.phone;
+        if (mobile) {
+          smsService
+            .sendOrderEvent('order_cancelled', {
+              orderId: dbOrder.id,
+              orderNumber: dbOrder.orderNumber,
+              orderAmount: dbOrder.total,
+              customerName: dbOrder.customerName,
+              customerMobile: mobile,
+              paymentStatus: nextPaymentStatus === 'REFUNDED' ? 'Refunded' : String(dbOrder.paymentStatus || 'Pending'),
+              reason
+            })
+            .catch(() => {});
+        }
+      }
+
+      store.auditLogs.unshift({
+        id: `log_${Date.now()}`,
+        adminName: adminName || 'Admin',
+        action: 'ADMIN_CANCEL_ORDER',
+        entity: 'Order',
+        entityId: dbOrder.orderNumber,
+        details: `Admin cancelled order ${dbOrder.orderNumber}. Reason: ${reason}. Note: ${internalNote || 'None'}. Actions: Refund=${refundSource}, Restock=${restock}, CourierCancel=${cancelShipment} (${remoteShipmentCancelResult?.cancelledOnShiprocket ? 'SR cancelled' : 'no SR shipment'})`,
+        before: { status: dbOrder.status },
+        after: { status: 'Cancelled' },
+        ip: '127.0.0.1',
+        timestamp: nowIso
+      });
+
+      return {
+        id: dbOrder.id,
+        orderNumber: dbOrder.orderNumber,
+        status: 'Cancelled',
+        cancellationReason: reason,
+        cancelledAt: nowIso
+      };
+    }
+
+    const order = store.orders.find((o) => o.id === id || o.orderNumber === id);
     if (!order) {
       throw new Error('Order not found.');
     }
@@ -1144,20 +1327,12 @@ export class AdminService {
     };
 
     if (refundSource && order.paymentStatus === 'Paid') {
-      if ((order as any).checkoutSource === 'SHIPROCKET' && shiprocketClient.isConfigured()) {
-        await shiprocketRefundService.initiateRefund({
-          orderIdOrNumber: order.id,
-          amount: Number((order as any).exactTotal ?? order.total),
-          reason,
-          adminName
-        }).catch(() => {});
-      }
       order.paymentStatus = 'Refunded';
     }
 
     if (restock) {
       for (const item of order.items) {
-        const prod = store.products.find(p => p.id === item.productId);
+        const prod = store.products.find((p) => p.id === item.productId);
         if (prod) {
           prod.stock += item.quantity;
           shiprocketCatalogService.triggerProductSyncAsync(prod);
@@ -1171,7 +1346,7 @@ export class AdminService {
       action: 'ADMIN_CANCEL_ORDER',
       entity: 'Order',
       entityId: order.orderNumber,
-      details: `Admin cancelled order ${order.orderNumber}. Reason: ${reason}. Note: ${internalNote || 'None'}. Actions: Refund=${refundSource}, Restock=${restock}, CourierCancel=${cancelShipment}`,
+      details: `Admin cancelled order ${order.orderNumber}. Reason: ${reason}. Note: ${internalNote || 'None'}.`,
       before: { status: previousStatus },
       after: { status: 'Cancelled' },
       ip: '127.0.0.1',
@@ -1181,119 +1356,24 @@ export class AdminService {
     return order;
   }
 
-  async getCoupons() {
-    return store.coupons.filter(c => !c.isDeleted);
+  async getOrderCouriers(id: string) {
+    return shiprocketFulfillmentService.getServiceableCouriersForOrder(id);
   }
 
-  async createCoupon(body: any, adminName?: string) {
-    if (!body.code || !body.type || !body.value) {
-      throw new Error('Code, type, and value are required.');
+  async shipOrder(id: string, body: any, adminName?: string) {
+    const courierId = body?.courierId ? Number(body.courierId) : undefined;
+    if (body?.courierId !== undefined && (!Number.isFinite(courierId) || Number(courierId) <= 0)) {
+      throw new Error('Selected courierId must be a valid positive number.');
     }
-
-    const newCoupon: Coupon = {
-      id: `cpn_${Date.now()}`,
-      code: body.code.toUpperCase().trim(),
-      type: body.type,
-      value: Number(body.value),
-      maxDiscount: body.maxDiscount ? Number(body.maxDiscount) : undefined,
-      minOrder: Number(body.minOrder) || 0,
-      scope: body.scope || 'all',
-      categoryIds: body.categoryIds || [],
-      productIds: body.productIds || [],
-      startsAt: body.startsAt || new Date().toISOString(),
-      endsAt: body.endsAt || '2027-12-31T23:59:59Z',
-      usageLimit: Number(body.usageLimit) || 1000,
-      usedCount: 0,
-      perUserLimit: Number(body.perUserLimit) || 1,
-      isActive: true
-    };
-
-    store.coupons.push(newCoupon);
-
-    store.auditLogs.unshift({
-      id: `log_${Date.now()}`,
-      adminName: adminName || 'Admin',
-      action: 'COUPON_CREATED',
-      entity: 'Coupon',
-      entityId: newCoupon.code,
-      details: `Created coupon ${newCoupon.code}`,
-      after: newCoupon,
-      ip: '127.0.0.1',
-      timestamp: new Date().toISOString()
-    });
-
-    return newCoupon;
+    return shiprocketFulfillmentService.dispatchOrder(id, { courierId, adminName });
   }
 
-  async updateCoupon(id: string, body: any) {
-    const coupon = store.coupons.find(c => c.id === id);
-    if (!coupon) {
-      throw new Error('Coupon not found.');
-    }
-
-    Object.assign(coupon, body);
-    return coupon;
+  async refreshOrderTracking(id: string) {
+    return shiprocketFulfillmentService.refreshTracking(id);
   }
 
-  async deleteCoupon(id: string) {
-    const coupon = store.coupons.find(c => c.id === id);
-    if (!coupon) {
-      throw new Error('Coupon not found.');
-    }
-
-    coupon.isDeleted = true;
-    coupon.isActive = false;
-  }
-
-  async getReturns() {
-    return store.returnRequests;
-  }
-
-  async approveReturn(id: string, adminName?: string) {
-    const ret = store.returnRequests.find(r => r.id === id);
-    if (!ret) {
-      throw new Error('Return request not found.');
-    }
-
-    ret.status = 'Approved';
-    ret.updatedAt = new Date().toISOString();
-
-    store.auditLogs.unshift({
-      id: `log_${Date.now()}`,
-      adminName: adminName || 'Admin',
-      action: 'RETURN_APPROVED',
-      entity: 'ReturnRequest',
-      entityId: ret.id,
-      details: `Approved return for order ${ret.orderNumber}. Reverse pickup scheduled.`,
-      ip: '127.0.0.1',
-      timestamp: new Date().toISOString()
-    });
-
-    return ret;
-  }
-
-  async rejectReturn(id: string, reason?: string, adminName?: string) {
-    const ret = store.returnRequests.find(r => r.id === id);
-    if (!ret) {
-      throw new Error('Return request not found.');
-    }
-
-    ret.status = 'Rejected';
-    ret.adminReason = reason || 'Not compliant with return guidelines';
-    ret.updatedAt = new Date().toISOString();
-
-    store.auditLogs.unshift({
-      id: `log_${Date.now()}`,
-      adminName: adminName || 'Admin',
-      action: 'RETURN_REJECTED',
-      entity: 'ReturnRequest',
-      entityId: ret.id,
-      details: `Rejected return for order ${ret.orderNumber}. Reason: ${ret.adminReason}`,
-      ip: '127.0.0.1',
-      timestamp: new Date().toISOString()
-    });
-
-    return ret;
+  async getOrderLabel(id: string) {
+    return shiprocketFulfillmentService.getOrGenerateLabel(id);
   }
 
   async uploadFile(data: string, fileName = 'product.jpg', mimeType = 'image/jpeg', prefix?: string, folder: string = 'products') {

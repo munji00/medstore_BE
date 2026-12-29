@@ -10,7 +10,3 @@ export const updateCartItemSchema = z.object({
   quantity: z.number().int().min(0, 'Quantity cannot be negative'),
   comboId: z.string().optional()
 });
-
-export const applyCouponSchema = z.object({
-  code: z.string().min(1, 'Coupon code is required')
-});

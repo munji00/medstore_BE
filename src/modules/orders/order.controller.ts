@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { OrderService } from './order.service.js';
 import { ApiResponse } from '../../common/utils/api-response.js';
+import { shiprocketFulfillmentService } from '../shipping/shiprocket-fulfillment.service.js';
 
 export class OrderController {
   private service = new OrderService();
@@ -47,5 +48,16 @@ export class OrderController {
     const idOrNumber = String(req.params.idOrNumber);
     const invoice = await this.service.getInvoiceData(idOrNumber);
     return ApiResponse.success(res, invoice);
+  };
+
+  refreshTracking = async (req: Request, res: Response) => {
+    const idOrNumber = String(req.params.idOrNumber || '').trim().replace(/^#/, '');
+    const result = await shiprocketFulfillmentService.refreshTracking(idOrNumber);
+    const order = await this.service.getOrder(idOrNumber);
+    return ApiResponse.success(
+      res,
+      { ...result, order },
+      result.message || 'Tracking status updated'
+    );
   };
 }

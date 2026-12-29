@@ -7,6 +7,9 @@ import { requestIdMiddleware } from './common/middleware/request-id.middleware.j
 import { errorMiddleware } from './common/middleware/error.middleware.js';
 import routes from './routes/index.js';
 import { shiprocketCatalogRouter, shiprocketWebhookRouter } from './modules/shiprocket/shiprocket.routes.js';
+import { shiprocketFulfillmentService } from './modules/shipping/shiprocket-fulfillment.service.js';
+import { rateLimitMiddleware } from './common/middleware/rate-limit.middleware.js';
+import { logger } from './observability/logger.js';
 import { openApiSpec } from './docs/openapi.spec.js';
 import { bigIntJsonReplacer } from './common/utils/json.js';
 import { resolveUploadsDir } from './infrastructure/storage/local.storage.js';
@@ -48,6 +51,20 @@ app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec, {
 // Shiprocket Custom Integration Root Endpoints
 app.use('/catalog', shiprocketCatalogRouter);
 app.use('/webhooks/shiprocket', shiprocketWebhookRouter);
+
+// Shiprocket Courier Tracking Webhook (URL intentionally excludes "shiprocket"/"sr"/"kartrocket"/"kr")
+app.post('/webhooks/courier-tracking', rateLimitMiddleware(120, 60000), (req, res) => {
+  const auth = shiprocketFulfillmentService.verifyTrackingWebhookToken(req.get('x-api-key'));
+  if (!auth.ok) {
+    return res.status(401).json({ success: false, message: auth.reason || 'Unauthorized webhook' });
+  }
+
+  // Respond 200 OK immediately so courier webhooks never time out; process DB/cache/SMS async
+  res.status(200).json({ success: true, received: true });
+  void shiprocketFulfillmentService.handleTrackingWebhook(req.body).catch((err) => {
+    logger.error('[CourierWebhook] Async processing error:', err);
+  });
+});
 
 // Serve uploaded product, banner, combo & category assets
 app.use('/uploads', express.static(resolveUploadsDir()));

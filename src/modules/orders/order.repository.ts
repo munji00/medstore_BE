@@ -63,6 +63,11 @@ function mapDbOrderToDto(item: any, imageLookup?: Map<string, string>): OrderDto
     courier: item.courier,
     awbNumber: item.awbNumber || '',
     courierTrackingUrl: item.courierTrackingUrl || '',
+    ...(item.srShipmentId ? { srShipmentId: item.srShipmentId } : {}),
+    ...(item.srShippingOrderId ? { srShippingOrderId: item.srShippingOrderId } : {}),
+    ...(item.shippingLabelUrl ? { shippingLabelUrl: item.shippingLabelUrl } : {}),
+    ...(item.pickupScheduledDate ? { pickupScheduledDate: item.pickupScheduledDate } : {}),
+    ...(Array.isArray(item.trackingScans) ? { trackingScans: item.trackingScans } : {}),
     status: statusMap[item.status] || item.status,
     placedAt: item.placedAt instanceof Date ? item.placedAt.toISOString() : item.placedAt,
     expectedDeliveryDate: item.expectedDeliveryDate || '',
@@ -176,7 +181,8 @@ export class OrderRepository {
             { id: idOrNumber },
             { orderNumber: idOrNumber },
             { shiprocketOrderId: idOrNumber },
-            { fastrrOrderId: idOrNumber }
+            { fastrrOrderId: idOrNumber },
+            { awbNumber: idOrNumber }
           ]
         },
         include: { items: true }

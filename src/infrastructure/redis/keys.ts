@@ -20,5 +20,10 @@ export const RedisKeys = {
   shiprocketOrderLock: (orderId: string) => `shiprocket:order:lock:${orderId}`,
   shiprocketSession: (orderId: string) => `shiprocket:session:${orderId}`,
   pincodeDelivery: (pincode: string) => `shipping:pincode:${pincode}`,
-  orderTracking: (orderNumber: string) => `order:track:${orderNumber}`
+  orderTracking: (orderNumber: string) => `order:track:${orderNumber}`,
+  shippingAuthToken: () => 'shiprocket:shipping:auth:token',
+  courierWebhookDedup: (key: string) => `courier:wh:dedup:${key}`,
+  courierServiceability: (pickup: string, delivery: string, weight: string, cod: number) =>
+    `shipping:sr:serviceability:${pickup}:${delivery}:${weight}:${cod}`,
+  shippingPickupPostcode: () => 'shipping:sr:pickup:postcode'
 };

@@ -358,6 +358,13 @@ model Order {
   courier              String        @default("Delhivery")
   awbNumber            String?
   courierTrackingUrl   String?
+  srShipmentId         String?
+  srShippingOrderId    String?
+  courierCompanyId     Int?
+  shippingLabelUrl     String?
+  manifestUrl          String?
+  pickupScheduledDate  String?
+  trackingScans        Json?
   status               OrderStatus   @default(CONFIRMED)
   checkoutSource       String        @default("NATIVE")
   shiprocketOrderId    String?       @unique
@@ -382,6 +389,8 @@ model Order {
   @@index([orderNumber])
   @@index([shiprocketOrderId])
   @@index([fastrrOrderId])
+  @@index([srShipmentId])
+  @@index([awbNumber])
   @@map("orders")
 }
 
