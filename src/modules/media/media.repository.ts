@@ -70,6 +70,7 @@ export class MediaRepository {
         categoryId: r.fkFields?.categoryId || null,
         bannerId: r.fkFields?.bannerId || null,
         brandId: r.fkFields?.brandId || null,
+        reviewId: r.fkFields?.reviewId || null,
         objectKey: r.objectKey,
         format: r.format,
         mimeType: r.mimeType,
@@ -146,6 +147,7 @@ export class MediaRepository {
         categoryId: row.fkFields?.categoryId || null,
         bannerId: row.fkFields?.bannerId || null,
         brandId: row.fkFields?.brandId || null,
+        reviewId: row.fkFields?.reviewId || null,
         objectKey: row.objectKey,
         format: row.format,
         mimeType: row.mimeType,
@@ -216,7 +218,8 @@ export class MediaRepository {
       comboRefs,
       categoryRefs,
       bannerRefs,
-      brandRefs
+      brandRefs,
+      reviewRefs
     ] = await Promise.all([
       prisma.mediaAsset.count({
         where: {
@@ -258,6 +261,9 @@ export class MediaRepository {
       }),
       prisma.brand.count({
         where: { imageUrl: { in: candidateForms } }
+      }),
+      prisma.review.count({
+        where: { images: { hasSome: candidateForms } }
       })
     ]);
 
@@ -269,7 +275,8 @@ export class MediaRepository {
       comboRefs +
       categoryRefs +
       bannerRefs +
-      brandRefs
+      brandRefs +
+      reviewRefs
     );
   }
 
@@ -286,6 +293,7 @@ export class MediaRepository {
   }
 
   async findOrphanedAssets(limit = 100) {
+    const cutoff = new Date(Date.now() - 60 * 60 * 1000);
     return prisma.mediaAsset.findMany({
       where: {
         OR: [
@@ -293,11 +301,13 @@ export class MediaRepository {
           { status: 'DELETED', deletedAt: { not: null } },
           {
             status: 'VERIFIED',
+            updatedAt: { lt: cutoff },
             productId: null,
             comboId: null,
             categoryId: null,
             bannerId: null,
-            brandId: null
+            brandId: null,
+            reviewId: null
           }
         ]
       },

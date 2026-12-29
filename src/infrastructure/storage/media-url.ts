@@ -1,6 +1,6 @@
 import { ENV } from '../../config/env.js';
 
-const R2_FOLDER_PREFIXES = ['products/', 'combos/', 'categories/', 'banners/', 'brands/'] as const;
+const R2_FOLDER_PREFIXES = ['products/', 'combos/', 'categories/', 'banners/', 'brands/', 'reviews/'] as const;
 
 export function isR2ObjectKey(value?: string | null): boolean {
   if (!value || typeof value !== 'string') return false;

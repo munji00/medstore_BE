@@ -199,6 +199,17 @@ export class ShiprocketShippingClient {
         throw new Error(extractErrorMessage(parsed, res.status));
       }
 
+      // Shiprocket Shipping API v2 often returns HTTP 200 with logical status_code >= 400 or errors object
+      if (parsed && typeof parsed === 'object') {
+        const logicalStatus = Number(parsed.status_code);
+        if (Number.isFinite(logicalStatus) && logicalStatus >= 400) {
+          throw new Error(extractErrorMessage(parsed, logicalStatus));
+        }
+        if (parsed.errors && typeof parsed.errors === 'object' && Object.keys(parsed.errors).length > 0) {
+          throw new Error(extractErrorMessage(parsed, Number.isFinite(logicalStatus) ? logicalStatus : res.status));
+        }
+      }
+
       return parsed as T;
     } catch (err: any) {
       if (err?.name === 'AbortError') {

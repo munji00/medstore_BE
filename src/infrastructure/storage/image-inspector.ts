@@ -208,7 +208,7 @@ export async function inspectImagePrefix(
 }
 
 export function getTargetWidthsForResource(
-  resourceType: 'PRODUCT' | 'COMBO' | 'CATEGORY' | 'BANNER' | 'BRAND'
+  resourceType: 'PRODUCT' | 'COMBO' | 'CATEGORY' | 'BANNER' | 'BRAND' | 'REVIEW'
 ): Array<{ name: string; width: number; quality: number }> {
   switch (resourceType) {
     case 'PRODUCT':
@@ -229,11 +229,15 @@ export function getTargetWidthsForResource(
         { name: 'mobile', width: 768, quality: 82 },
         { name: 'desktop', width: 1440, quality: 84 }
       ];
+    case 'REVIEW':
+      return [
+        { name: '900w', width: 900, quality: 82 }
+      ];
   }
 }
 
 export function getMaxBytesForResource(
-  resourceType: 'PRODUCT' | 'COMBO' | 'CATEGORY' | 'BANNER' | 'BRAND'
+  resourceType: 'PRODUCT' | 'COMBO' | 'CATEGORY' | 'BANNER' | 'BRAND' | 'REVIEW'
 ): number {
   switch (resourceType) {
     case 'PRODUCT':
@@ -246,6 +250,8 @@ export function getMaxBytesForResource(
       return ENV.MEDIA_MAX_BANNER_BYTES;
     case 'BRAND':
       return ENV.MEDIA_MAX_BRAND_BYTES;
+    case 'REVIEW':
+      return ENV.MEDIA_MAX_REVIEW_BYTES;
   }
 }
 
@@ -255,7 +261,7 @@ export function getMaxBytesForResource(
  */
 export async function optimizeBufferToWebpVariants(
   inputBuffer: Buffer,
-  resourceType: 'PRODUCT' | 'COMBO' | 'CATEGORY' | 'BANNER' | 'BRAND'
+  resourceType: 'PRODUCT' | 'COMBO' | 'CATEGORY' | 'BANNER' | 'BRAND' | 'REVIEW'
 ): Promise<OptimizedVariantOutput[]> {
   const inspected = await inspectImageBuffer(inputBuffer);
   if (!inspected.valid) {

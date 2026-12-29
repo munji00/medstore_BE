@@ -35,7 +35,7 @@ export class ProductService {
     else if (queryParams.sort === 'price_desc') orderBy = { price: 'desc' };
     else if (queryParams.sort === 'rating_desc') orderBy = { rating: 'desc' };
 
-    const { items, count } = await this.repo.findMany(filter, skip, limit, orderBy);
+    const { items, count, error } = await this.repo.findMany(filter, skip, limit, orderBy);
     const totalPages = Math.ceil(count / limit);
 
     // Only query combo mediaAssets for combos that actually have a custom R2 image
@@ -97,7 +97,9 @@ export class ProductService {
       totalPages
     };
 
-    await cache.set(cacheKey, result, 300); // 5 min cache
+    if (!error) {
+      await cache.set(cacheKey, result, 300); // 5 min cache
+    }
     return result;
   }
 
@@ -151,6 +153,14 @@ export class ProductService {
       imageVariants: mediaGroups,
       galleryImages: galleryUrls,
       bottomImages: bottomUrls,
+      reviews: Array.isArray((product as any).reviews)
+        ? (product as any).reviews.map((rev: any) => ({
+            ...rev,
+            images: Array.isArray(rev.images)
+              ? rev.images.map((img: string) => resolvePublicMediaUrl(img)).filter(Boolean)
+              : []
+          }))
+        : [],
       combos: rawCombos.map((c: any) => {
         const cGroups = buildVariantsSummary(comboAssetMap.get(c.id) || []);
         return {
